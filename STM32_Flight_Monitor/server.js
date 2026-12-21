@@ -11,10 +11,13 @@ const { SerialPort } = require('serialport')
 async function start() {
 
     // get arguments from command line, to take port path or "list" command to list available ports
-    var portMeta = await findPort('wch.cn');
+    //var portMeta = await findPort('wch.cn');
+    var portMeta = "await findPort('wch.cn')";
     // if not found, list available ports
     if (portMeta == null) {
-        listPorts();
+        //listPorts();
+        console.log('PORT NOT FOUND. EXIT');
+        return;
     }
     var portName = portMeta ? portMeta.path : null;
     
