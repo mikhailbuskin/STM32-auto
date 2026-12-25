@@ -3,16 +3,11 @@ const path = require('path');
 const express = require('express');
 const WebSocket = require('ws');
 const { SerialPort } = require('serialport');
-const { findPort, listPorts } = require('./port');
+const { listPorts } = require('./port');
 
 async function start() {
     if (process.argv[2] === 'list') return listPorts();
-    const device = process.argv[2] || process.env.SERIAL_PORT || (await findPort('wch.cn'))?.path;
-    if (!device) {
-        console.error('No matching serial port. Run node server.js list and specify a path.');
-        process.exitCode = 1;
-        return;
-    }
+    const device = process.argv[2] || process.env.SERIAL_PORT || '/dev/tty.usbserial-1140';
     // Use the macOS callout device for outgoing connections, including
     // paths returned by SerialPort.list() under /dev/tty.*.
     const serialPath = process.platform === 'darwin'
