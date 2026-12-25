@@ -1,16 +1,13 @@
-const ws = new WebSocket("ws://localhost:6060");
-
-
-ws.onmessage = async (event) => {
-  // event.data is blob
-  var buff = await event.data.arrayBuffer();
-
-  let tel = parseTelemetryData(buff);
-  if (tel) {
+let ws;
+let lastFrameAt;
+function receiveTelemetry(event) {
+  for (const tel of parseTelemetryData(event.data)) {
+    document.getElementById('freshness').textContent = '';
+    lastFrameAt = Date.now();
     // send document event to update the UI
     document.dispatchEvent(new CustomEvent('telemetry', { detail: tel }));
 
-    // show mode 
+    // show mode
     // battery voltage
     // temperature
     // roll angle
@@ -36,140 +33,137 @@ ws.onmessage = async (event) => {
   }
 };
 
-ws.onopen = () => {
-  console.log("WebSocket connected.");
-};
+function connect() {
+  ws = new WebSocket('ws://' + location.host);
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = receiveTelemetry;
+  const status = document.getElementById('freshness');
+  ws.onopen = () => {
+    status.textContent = 'Waiting for telemetry…';
+  };
+  ws.onclose = event => {
+    lastFrameAt = undefined;
+    buffer = new Uint8Array();
+    status.textContent = event.code === 1013
+      ? 'Serial port unavailable. Retrying…'
+      : 'Monitor disconnected. Reconnecting…';
+    setTimeout(connect, 2000);
+  };
+}
 
-ws.onclose = () => {
-  console.log("WebSocket disconnected.");
-};
+setInterval(() => {
+  if (lastFrameAt === undefined || ws.readyState !== WebSocket.OPEN) return;
+  const age = Math.floor((Date.now() - lastFrameAt) / 1000);
+  document.getElementById('freshness').textContent =
+    age >= 2 ? 'Stale telemetry · last received ' + age + ' s ago' : '';
+}, 500);
+connect();
 
-let buffer = [];
-function parseTelemetryData(data) {
-    const telemetryPacketSize = 32; // Number of bytes in one telemetry packet
-
-    // Add incoming data to the buffer
-    // convers ArrayBuffer to array of bytes
-    data = new Uint8Array(data);
-    buffer.push(...data);
-
-    // look for the start of the telemetry packet
-    // and if found whole packet is extracted
-    var packet = null;
-    for (let i = 0; i < buffer.length-1; i++) {
-      if (String.fromCharCode(buffer[i]) == 'J' && String.fromCharCode(buffer[i + 1]) == 'B' && buffer.length - i >= telemetryPacketSize) {
-          // Found start of telemetry packet
-          buffer = buffer.slice(i+2); // Discard any bytes before the start signature
-          packet = buffer.splice(0, telemetryPacketSize); // Extract one packet
-          break;
-      }
+let buffer = new Uint8Array();
+function* parseTelemetryData(data) {
+  const chunk = new Uint8Array(data);
+  const bytes = new Uint8Array(buffer.length + chunk.length);
+  bytes.set(buffer);
+  bytes.set(chunk, buffer.length);
+  let i = 0;
+  while (i < bytes.length) {
+    if (bytes[i] !== 74 || (i + 1 < bytes.length && bytes[i + 1] !== 66)) {
+      i++;
+      continue;
     }
-
-    // if packet found
-    if (packet) {
-      let check_byte = 0;
-      let first_receive = 0;
-      let last_receive = 0;
-      let receive_start_detect = 0;
-      let max_altitude_meters = -Infinity;
-      let home_lat_gps = 0; // Replace with actual value
-      let home_lon_gps = 0; // Replace with actual value
-  
-      // Calculate check byte
-      for (let temp_byte = 0; temp_byte <= 30; temp_byte++) {
-          check_byte ^= packet[temp_byte];
-      }
-  
-      // Check if check byte matches
-      if (check_byte === packet[31]) {
-        first_receive = 1;
-        last_receive = Date.now(); // Using milliseconds since UNIX epoch
-        receive_start_detect = 1;
-
-        // Extract telemetry data
-        let error = packet[0];
-        let flight_mode = packet[1];
-        let flight_mode_str = "";
-        if (flight_mode == 1) flight_mode_str = "1-Auto level";
-        if (flight_mode == 2) flight_mode_str = "2-Altutude hold";
-        if (flight_mode == 3) flight_mode_str = "3-GPS hold";
-        if (flight_mode == 4) flight_mode_str = "4-RTH active";
-        if (flight_mode == 5) flight_mode_str = "5-RTH Increase altitude";
-        if (flight_mode == 6) flight_mode_str = "6-RTH Returning to home position";
-        if (flight_mode == 7) flight_mode_str = "7-RTH Landing";
-        if (flight_mode == 8) flight_mode_str = "8-RTH finished";
-        if (flight_mode == 9) flight_mode_str = "9-Fly to waypoint";
-
-
-        let battery_voltage = packet[2] / 10.0;
-        let battery_bar_level = packet[2];
-
-        // convert int16_t to num
-        var temperature = (packet[4] << 8) | packet[3];
-        if (temperature & 0x8000) {
-          temperature = temperature - 0x10000;
-        }
-        // convert to Celsius, format to two decimal places
-
-        temperature = (temperature / 340.0 + 36.53);
-        temperature = temperature.toFixed(2);
-
-        let roll_angle = packet[5] - 100;
-        let pitch_angle = packet[6] - 100;
-        let start = packet[7];
-        let altitude_meters = (packet[8] | (packet[9] << 8)) - 1000;
-        max_altitude_meters = Math.max(max_altitude_meters, altitude_meters);
-        let takeoff_throttle = packet[10] | (packet[11] << 8);
-        let actual_compass_heading = packet[12] | (packet[13] << 8);
-        let heading_lock = packet[14];
-        let number_used_sats = packet[15];
-        let fix_type = packet[16];
-        let lat = (packet[17] | (packet[18] << 8) | (packet[19] << 16) | (packet[20] << 24)) / 1000000.0;
-        let lon = (packet[21] | (packet[22] << 8) | (packet[23] << 16) | (packet[24] << 24)) / 1000000.0;
-        let adjustable_setting_1 = (packet[25] | (packet[26] << 8)) / 100.0;
-        let adjustable_setting_2 = (packet[27] | (packet[28] << 8)) / 100.0;
-        let adjustable_setting_3 = (packet[29] | (packet[30] << 8)) / 100.0;
-
-        // Calculate ground distance
-        let ground_distance_x = Math.pow(((lat - home_lat_gps) ** 2) * 0.111, 2);
-        let ground_distance_y = Math.pow((lon - home_lon_gps) * Math.cos((lat / 1000000) * 0.017453) * 0.111, 2);
-        let ground_distance = Math.sqrt(ground_distance_x + ground_distance_y);
-
-        // Calculate line-of-sight (LOS) distance
-        let los_distance = Math.sqrt(ground_distance ** 2 + altitude_meters ** 2);
-
-        // Return the structured telemetry data
-        return {
-          error,
-          flight_mode,
-          battery_voltage,
-          battery_bar_level,
-          temperature,
-          roll_angle,
-          pitch_angle,
-          start,
-          altitude_meters,
-          max_altitude_meters,
-          takeoff_throttle,
-          actual_compass_heading,
-          heading_lock,
-          number_used_sats,
-          fix_type,
-          lat,
-          lon,
-          adjustable_setting_1,
-          adjustable_setting_2,
-          adjustable_setting_3,
-          ground_distance,
-          los_distance,
-        };
-      }
-      else
-      {
-        console.error('Check byte mismatch');
-        return null;
-      }
+    if (bytes.length - i < 34) break;
+    const frame = bytes.subarray(i, i + 34);
+    let checksum = 0;
+    for (let j = 2; j < 33; j++) checksum ^= frame[j];
+    if (checksum !== frame[33]) {
+      i++;
+      continue;
     }
+    i += 34;
+    yield decodeTelemetry(frame.subarray(2));
+  }
+  buffer = bytes.slice(i);
+}
+
+let max_altitude_meters = -Infinity;
+function decodeTelemetry(packet) {
+  const home_lat_gps = 0, home_lon_gps = 0;
+  let error = packet[0];
+  let flight_mode = packet[1];
+  let flight_mode_str = "";
+  if (flight_mode == 1) flight_mode_str = "1-Auto level";
+  if (flight_mode == 2) flight_mode_str = "2-Altitude hold";
+  if (flight_mode == 3) flight_mode_str = "3-GPS hold";
+  if (flight_mode == 4) flight_mode_str = "4-RTH active";
+  if (flight_mode == 5) flight_mode_str = "5-RTH Increase altitude";
+  if (flight_mode == 6) flight_mode_str = "6-RTH Returning to home position";
+  if (flight_mode == 7) flight_mode_str = "7-RTH Landing";
+  if (flight_mode == 8) flight_mode_str = "8-RTH finished";
+  if (flight_mode == 9) flight_mode_str = "9-Fly to waypoint";
+
+
+  let battery_voltage = packet[2] / 10.0;
+  let battery_bar_level = packet[2];
+
+  // convert int16_t to num
+  var temperature = (packet[4] << 8) | packet[3];
+  if (temperature & 0x8000) {
+    temperature = temperature - 0x10000;
+  }
+  // convert to Celsius, format to two decimal places
+
+  temperature = (temperature / 340.0 + 36.53);
+  temperature = temperature.toFixed(2);
+
+  let roll_angle = packet[5] - 100;
+  let pitch_angle = packet[6] - 100;
+  let start = packet[7];
+  let altitude_meters = (packet[8] | (packet[9] << 8)) - 1000;
+  max_altitude_meters = Math.max(max_altitude_meters, altitude_meters);
+  let takeoff_throttle = packet[10] | (packet[11] << 8);
+  let actual_compass_heading = packet[12] | (packet[13] << 8);
+  let heading_lock = packet[14];
+  let number_used_sats = packet[15];
+  let fix_type = packet[16];
+  let lat = (packet[17] | (packet[18] << 8) | (packet[19] << 16) | (packet[20] << 24)) / 1000000.0;
+  let lon = (packet[21] | (packet[22] << 8) | (packet[23] << 16) | (packet[24] << 24)) / 1000000.0;
+  let adjustable_setting_1 = (packet[25] | (packet[26] << 8)) / 100.0;
+  let adjustable_setting_2 = (packet[27] | (packet[28] << 8)) / 100.0;
+  let adjustable_setting_3 = (packet[29] | (packet[30] << 8)) / 100.0;
+
+  // Calculate ground distance
+  let ground_distance_x = Math.pow(((lat - home_lat_gps) ** 2) * 0.111, 2);
+  let ground_distance_y = Math.pow((lon - home_lon_gps) * Math.cos((lat / 1000000) * 0.017453) * 0.111, 2);
+  let ground_distance = Math.sqrt(ground_distance_x + ground_distance_y);
+
+  // Calculate line-of-sight (LOS) distance
+  let los_distance = Math.sqrt(ground_distance ** 2 + altitude_meters ** 2);
+
+  // Return the structured telemetry data
+  return {
+    error,
+    flight_mode,
+    battery_voltage,
+    battery_bar_level,
+    temperature,
+    roll_angle,
+    pitch_angle,
+    start,
+    altitude_meters,
+    max_altitude_meters,
+    takeoff_throttle,
+    actual_compass_heading,
+    heading_lock,
+    number_used_sats,
+    fix_type,
+    lat,
+    lon,
+    adjustable_setting_1,
+    adjustable_setting_2,
+    adjustable_setting_3,
+    ground_distance,
+    los_distance,
+  };
 }
 
 let sendCounter = 0;
@@ -181,7 +175,7 @@ function sendTelemetryData(lat, lon) {
 
   // generate packet
   var buff = generateWRPacket(lat, lon);
-  
+
   // send data, we check controller recieves it
   console.log('Send data:', lat, lon, buff);
   function gotData(event) {

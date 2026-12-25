@@ -1,96 +1,69 @@
 const http = require('http');
-const fs = require('fs');
 const path = require('path');
 const express = require('express');
-
 const WebSocket = require('ws');
-const { findPort, listPorts } = require('./port.js');
-const { SerialPort } = require('serialport')
-
+const { SerialPort } = require('serialport');
+const { findPort, listPorts } = require('./port');
 
 async function start() {
-
-    // get arguments from command line, to take port path or "list" command to list available ports
-    //var portMeta = await findPort('wch.cn');
-    var portMeta = "await findPort('wch.cn')";
-    // if not found, list available ports
-    if (portMeta == null) {
-        //listPorts();
-        console.log('PORT NOT FOUND. EXIT');
+    if (process.argv[2] === 'list') return listPorts();
+    const device = process.argv[2] || process.env.SERIAL_PORT || (await findPort('wch.cn'))?.path;
+    if (!device) {
+        console.error('No matching serial port. Run node server.js list and specify a path.');
+        process.exitCode = 1;
         return;
     }
-    var portName = portMeta ? portMeta.path : null;
-    
-    // create web socket
-    // take HTTP port from environment variable or use default
-    const HTTP_PORT = process.env.HTTP_PORT || 6060;
-
-    // Serve static files (e.g., index.html) from the "public" directory
+    // Use the macOS callout device for outgoing connections, including
+    // paths returned by SerialPort.list() under /dev/tty.*.
+    const serialPath = process.platform === 'darwin'
+        ? device.replace(/^\/dev\/tty\./, '/dev/cu.') : device;
+    const number = Number(process.env.HTTP_PORT || 6060);
     const app = express();
     app.use(express.static(path.join(__dirname, 'public')));
     const server = http.createServer(app);
-    
-    // create websocket when we connected to serial port
-    if (portName) {
-        // create serial port
-        const port = new SerialPort({ path: portName, baudRate: 9600 });
-        const wss = new WebSocket.Server({ server }); // Bind WebSocket to the HTTP server
-
-        wss.on('connection', (ws) => {
-            console.log('WebSocket client connected');
-
-            const onData = data => {
-                ws.send(data);
-            };
-
-            port.on('data', onData);
-
-            ws.on('close', () => {
-                console.log('WebSocket client disconnected');
-                port.off('data', onData);
-            });
-
-            ws.on('error', (err) => {
-                console.error('WebSocket error:', err);
-                port.off('data', onData);
-            });
-
-            ws.on('message', (data) => {
-                console.log('WebSocket received:', new Date().toISOString());
-                // data
-                console.log(data);
-                port.write(data);
-            });
-        });
-
-        // receive data from websocket and send to serial port
-        // wss.on('message', (data) => {
-        //     console.log('WebSocket sent:', new Date().toISOString());
-        //     port.write(data);
-        // });
-
-        port.on('close', () => {
-            console.log('Serial port closed');
-            wss.clients.forEach((client) => {
-                client.close();
-            });
-        });
-
-        port.on('error', (err) => {
-            console.error('Serial port error:', err);
-            wss.clients.forEach((client) => {
-                client.close();
-            });
-        });
-    }
-    // Start the HTTP server
-    server.listen(HTTP_PORT, () => {
-        console.log(`HTTP Server running on http://localhost:${HTTP_PORT}`);
-        if (portName) {
-            console.log(`Listening on serial port: ${portName}`);
-        }
+    const wss = new WebSocket.Server({
+        server, maxPayload: 13,
+        verifyClient: ({ origin }) => ['localhost', '127.0.0.1'].some(
+            host => origin === 'http://' + host + ':' + number)
     });
-
-    
-};
-start();
+    const binding = process.platform === 'darwin'
+        ? require('./mac-serial')(SerialPort.binding)
+        : SerialPort.binding;
+    server.listen(number, '127.0.0.1', () =>
+        console.log('Monitor at http://127.0.0.1:' + number));
+    let port;
+    function openPort() {
+        // A write error can destroy the stream. Start each attempt with a fresh one.
+        const current = new SerialPort({ path: serialPath, baudRate: 9600, binding, autoOpen: false });
+        port = current;
+        function disconnect(error) {
+            if (port !== current) return;
+            port = null;
+            console.warn('Retrying', serialPath, 'in 2 seconds.', error?.message || '');
+            setTimeout(openPort, 2000);
+            for (const ws of wss.clients) ws.close(1013, 'Serial port unavailable');
+            if (current.isOpen) current.close();
+        }
+        current.on('close', disconnect);
+        current.on('error', disconnect);
+        current.on('open', () => console.log('Monitoring', serialPath));
+        current.on('data', data => {
+            if (current !== port) return;
+            for (const ws of wss.clients)
+                if (ws.readyState === WebSocket.OPEN) ws.send(data);
+        });
+        current.open();
+    }
+    wss.on('connection', ws => {
+        ws.on('error', console.error);
+        if (!port?.isOpen) return ws.close(1013, 'Serial port unavailable');
+        ws.on('message', (data, binary) => {
+            if (ws.readyState !== WebSocket.OPEN) return;
+            if (!port?.isOpen) return ws.close(1013, 'Serial port unavailable');
+            if (!binary || data.length !== 13) return ws.close(1008, 'Invalid waypoint');
+            port.write(data);
+        });
+    });
+    openPort();
+}
+start().catch(error => { console.error(error); process.exitCode = 1; });
