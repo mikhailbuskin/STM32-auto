@@ -88,33 +88,15 @@ void setup_compass() {
   HWire.write(0x1D);        // 8 sample average, 50Hz output rate, continuous mode
   HWire.endTransmission();
 
-  //Read the calibration values from the EEPROM.
-  for (int i = 0; i < 6; i++)compass_cal_values[i] = EEPROM.read(0x10 + i);
-
-  /*
-  values we got in the field
-  m8n compass: -773 248 -484 506 -484 499
-  qmc5883l: -1332 1440 -1733 922 -1350 1181
-                 x          y         z
-            -1733 922 -1350 1181 -1332 1440
-                 y          z         x
-  */
-  // compass_cal_values[0] = -773;
-  // compass_cal_values[1] = 248; // X 1,021 range
-  // compass_cal_values[2] = -484;
-  // compass_cal_values[3] = 506; // Y 990
-  // compass_cal_values[4] = -484;
-  // compass_cal_values[5] = 499; // Z 983
-
-  compass_cal_values[0] = -1332;
-  compass_cal_values[1] = 1440;
-  compass_cal_values[2] = -1733;
-  compass_cal_values[3] = 922;
-  compass_cal_values[4] = -1350;
-  compass_cal_values[5] = 1181;
-  
-  // compass_offset_x (248 - (-773))/2 - (248) = (1021 / 2) - 248 = 510.5 - 248 = 262.5 
-  // which is kinda same thing as adding and deviding by 2.
+  uint16_t tag;
+  EEPROM.get(compassAddress, tag);
+  EEPROM.get(compassAddress + 2, compass_cal_values);
+  if (tag != calibrationTag || compass_cal_values[0] >= compass_cal_values[1] ||
+      compass_cal_values[2] >= compass_cal_values[3] || compass_cal_values[4] >= compass_cal_values[5]) {
+    // Original QMC5883L field values for boards without a valid calibration.
+    const int16_t defaults[] = {-1332, 1440, -1733, 922, -1350, 1181};
+    memcpy(compass_cal_values, defaults, sizeof(defaults));
+  }
 
   //Calculate the calibration offset and scale value
   compass_scale_y = ((float)compass_cal_values[1] - compass_cal_values[0]) / (compass_cal_values[3] - compass_cal_values[2]); // 1021 / 990  = 1.031313131313131

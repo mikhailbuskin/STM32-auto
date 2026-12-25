@@ -22,8 +22,12 @@ void gyro_setup(void) {
   HWire.write(0x03);                                            //Set the register bits as 00000011 (Set Digital Low Pass Filter to ~43Hz).
   HWire.endTransmission();                                      //End the transmission with the gyro.
 
-  acc_pitch_cal_value  = EEPROM.read(0x16);
-  acc_roll_cal_value  = EEPROM.read(0x17);
+  uint16_t tag;
+  EEPROM.get(levelAddress, tag);
+  if (tag == calibrationTag) {
+    EEPROM.get(levelAddress + 2, acc_pitch_cal_value);
+    EEPROM.get(levelAddress + 4, acc_roll_cal_value);
+  }
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

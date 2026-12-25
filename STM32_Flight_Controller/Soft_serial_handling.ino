@@ -55,21 +55,21 @@ void si_translate_bytes(void) {
 
 void Serial_input_handler(void) {
   if (si_rising_edge_set) {                                    //If the receiver channel 1 input pulse on A0 is high.
-    TIMER3_BASE->CCER |= TIMER_CCER_CC1P;                   //Change the input capture mode to the falling edge of the pulse.
+    TIM3->CCER |= TIM_CCER_CC1P;                   //Change the input capture mode to the falling edge of the pulse.
     si_rising_edge_set = 0;
   }
   else {
-    TIMER3_BASE->CCER &= ~TIMER_CCER_CC1P;                  //Change the input capture mode to the rising edge of the pulse.
+    TIM3->CCER &= ~TIM_CCER_CC1P;                  //Change the input capture mode to the rising edge of the pulse.
     si_rising_edge_set = 1;
   }
 
-  si_measured_time = TIMER3_BASE->CCR1 - si_measured_time_start;
+  si_measured_time = TIM3->CCR1 - si_measured_time_start;
   if (si_measured_time < 0)si_measured_time += 0xFFFF;
 
   si_last_input_change = millis();
   if (si_last_input_change - si_last_input_change_previous > 50) {
     si_time_array_counter = 1;
-    si_measured_time_start = TIMER3_BASE->CCR1;
+    si_measured_time_start = TIM3->CCR1;
   }
   else {
     si_time_array[si_time_array_counter] = si_measured_time;

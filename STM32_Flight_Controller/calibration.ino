@@ -1,3 +1,15 @@
+// Commit a complete signed 16-bit record with one flash page erase.
+void saveCalibration(int address, const int16_t *values, unsigned count) {
+  eeprom_buffer_fill();
+  eeprom_buffered_write_byte(address++, lowByte(calibrationTag));
+  eeprom_buffered_write_byte(address++, highByte(calibrationTag));
+  for (unsigned i = 0; i < count; ++i) {
+    eeprom_buffered_write_byte(address++, lowByte(values[i]));
+    eeprom_buffered_write_byte(address++, highByte(values[i]));
+  }
+  eeprom_buffer_flush();
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //In this part the level and compass calibration procedres are handled.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -20,7 +32,7 @@ void calibrate_compass(void) {
   compass_calibration_on = 0;                                                //Reset the compass_calibration_on variable.
 
   //The maximum and minimum values are needed for the next startup and are stored
-  for (int i = 0; i < 6; i ++) EEPROM.write(0x10 + i, compass_cal_values[i]);
+  saveCalibration(compassAddress, compass_cal_values, 6);
 
   setup_compass();                                                           //Initiallize the compass and set the correct registers.
   read_compass();                                                            //Read and calculate the compass data.
@@ -66,9 +78,8 @@ void calibrate_level(void) {
 
   red_led(LOW);
   if (error < 80) {
-    EEPROM.write(0x16, acc_pitch_cal_value);
-    EEPROM.write(0x17, acc_roll_cal_value);
-    //EEPROM.write(0x10 + error, compass_cal_values[error]);
+    const int16_t offsets[] = {acc_pitch_cal_value, acc_roll_cal_value};
+    saveCalibration(levelAddress, offsets, 2);
     for (error = 0; error < 15; error ++) {
       green_led(HIGH);
       delay(50);

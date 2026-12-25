@@ -17,7 +17,7 @@
 
 #include <EEPROM.h>
 #include <Wire.h>                          //Include the Wire.h library so we can communicate with the gyro.
-TwoWire HWire (2, I2C_FAST_MODE);          //Initiate I2C port 2 at 400kHz.
+TwoWire HWire(PB11, PB10);          //Initiate I2C port 2 at 400kHz.
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //PID gain and limit settings
@@ -128,6 +128,11 @@ float battery_voltage, dummy_float;
 uint8_t compass_calibration_on, heading_lock;
 int16_t compass_x, compass_y, compass_z;
 int16_t compass_cal_values[6];
+
+// Byte offsets in the core's emulated EEPROM. Each record starts with a format tag.
+constexpr int compassAddress = 0x10;
+constexpr int levelAddress = 0x20;
+constexpr uint16_t calibrationTag = 0xCA01;
 float compass_x_horizontal, compass_y_horizontal, actual_compass_heading;
 float compass_scale_y, compass_scale_z;
 int16_t compass_offset_x, compass_offset_y, compass_offset_z;
@@ -203,11 +208,13 @@ int counter = 0;
 //Setup routine
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void setup() {
-  pinMode(4, INPUT_ANALOG);                                     //This is needed for reading the analog value of port A4.
+  analogReadResolution(12);
+  pinMode(PA4, INPUT_ANALOG);                                     //This is needed for reading the analog value of port A4.
   //Port PB3 and PB4 are used as JTDO and JNTRST by default.
   //The following function connects PB3 and PB4 to the
   //alternate output function.
-  afio_cfg_debug_ports(AFIO_DEBUG_SW_ONLY);                     //Connects PB3 and PB4 to output function.
+  __HAL_RCC_AFIO_CLK_ENABLE();
+  __HAL_AFIO_REMAP_SWJ_NOJTAG();                     //Connects PB3 and PB4 to output function.
 
   pinMode(PB1, OUTPUT);                                         //Set PB3 as output for green LED.
   pinMode(PA7, OUTPUT);                                         //Set PB4 as output for red LED.
@@ -219,13 +226,9 @@ void setup() {
 
   pinMode(PB0, OUTPUT);                                         //Set PB0 as output for telemetry TX.
 
-  //EEPROM emulation setup
-  EEPROM.PageBase0 = 0x801F000;
-  EEPROM.PageBase1 = 0x801F800;
-  EEPROM.PageSize  = 0x400;
-
-  // Serial.begin(57600);                                        //Set the serial output to 57600 kbps. (for debugging only)
-  // delay(250);                                                 //Give the serial port some time to start to prevent data loss.
+#if defined(USBCON) && defined(USBD_USE_CDC)
+  SerialUSB.begin();  // Never wait for a host during flight controller startup.
+#endif
 
   timer_setup();                                                //Setup the timers for the receiver inputs and ESC's output.
   delay(50);                                                    //Give the timers some time to start.
@@ -233,7 +236,8 @@ void setup() {
   gps_setup();                                                  //Set the baud rate and output refreshrate of the GPS module.
 
   //Check if the MPU-6050 is responding.
-  HWire.begin();                                                //Start the I2C as master
+  HWire.begin();
+  HWire.setClock(400000);                                                //Start the I2C as master
   HWire.beginTransmission(gyro_address);                        //Start communication with the MPU-6050.
   error = HWire.endTransmission();                              //End the transmission and register the exit status.
   while (error != 0) {                                          //Stay in this loop because the MPU-6050 did not responde.
@@ -294,7 +298,7 @@ void setup() {
   //analogRead => 0 = 0V ..... 4095 = 36.3V
   //36.3 / 4095 = 112.81.
   //The variable battery_voltage holds 1050 if the battery voltage is 10.5V.
-  battery_voltage = (float)analogRead(4) / 112.81;
+  battery_voltage = (float)analogRead(PA4) / 112.81;
 
 
   //For calculating the pressure the 6 calibration values need to be polled from the MS5611.
@@ -491,7 +495,7 @@ void loop() {
 
   //The battery voltage is needed for compensation.
   //A complementary filter is used to reduce noise.
-  battery_voltage = (battery_voltage * 0.92) + ((((float)analogRead(4) / 112.81) + battery_voltage_calibration) * 0.08);
+  battery_voltage = (battery_voltage * 0.92) + ((((float)analogRead(PA4) / 112.81) + battery_voltage_calibration) * 0.08);
 
   //Turn on the led if battery voltage is to low. Default setting is 10.5V
   if (battery_voltage > 6.0 && battery_voltage < low_battery_warning && error == 0)error = 1;
@@ -543,11 +547,11 @@ void loop() {
   }
 
 
-  TIMER4_BASE->CCR1 = esc_1;                                                       //Set the throttle receiver input pulse to the ESC 1 output pulse.
-  TIMER4_BASE->CCR2 = esc_2;                                                       //Set the throttle receiver input pulse to the ESC 2 output pulse.
-  TIMER4_BASE->CCR3 = esc_3;                                                       //Set the throttle receiver input pulse to the ESC 3 output pulse.
-  TIMER4_BASE->CCR4 = esc_4;                                                       //Set the throttle receiver input pulse to the ESC 4 output pulse.
-  TIMER4_BASE->CNT = 5000;                                                         //This will reset timer 4 and the ESC pulses are directly created.
+  TIM4->CCR1 = esc_1;                                                       //Set the throttle receiver input pulse to the ESC 1 output pulse.
+  TIM4->CCR2 = esc_2;                                                       //Set the throttle receiver input pulse to the ESC 2 output pulse.
+  TIM4->CCR3 = esc_3;                                                       //Set the throttle receiver input pulse to the ESC 3 output pulse.
+  TIM4->CCR4 = esc_4;                                                       //Set the throttle receiver input pulse to the ESC 4 output pulse.
+  TIM4->CNT = 5000;                                                         //This will reset timer 4 and the ESC pulses are directly created.
 
   send_telemetry_data();                                                           //Send telemetry data to the ground station.
 
