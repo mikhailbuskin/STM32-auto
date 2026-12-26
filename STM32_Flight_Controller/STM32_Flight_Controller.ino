@@ -409,9 +409,9 @@ void loop() {
   read_gps();
 
   //65.5 = 1 deg/sec (check the datasheet of the MPU-6050 for more information).
-  gyro_roll_input = (gyro_roll_input * 0.7) + (((float)gyro_roll / 65.5) * 0.3);   //Gyro pid input is deg/sec.
-  gyro_pitch_input = (gyro_pitch_input * 0.7) + (((float)gyro_pitch / 65.5) * 0.3);//Gyro pid input is deg/sec.
-  gyro_yaw_input = (gyro_yaw_input * 0.7) + (((float)gyro_yaw / 65.5) * 0.3);      //Gyro pid input is deg/sec.
+  gyro_roll_input = (gyro_roll_input * 0.7f) + (((float)gyro_roll / 65.5f) * 0.3f);   //Gyro pid input is deg/sec.
+  gyro_pitch_input = (gyro_pitch_input * 0.7f) + (((float)gyro_pitch / 65.5f) * 0.3f);//Gyro pid input is deg/sec.
+  gyro_yaw_input = (gyro_yaw_input * 0.7f) + (((float)gyro_yaw / 65.5f) * 0.3f);      //Gyro pid input is deg/sec.
 
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -422,9 +422,9 @@ void loop() {
 
   //Gyro angle calculations
   //0.0000611 = 1 / (250Hz / 65.5)
-  angle_pitch += (float)gyro_pitch * 0.0000611;                                    //Calculate the traveled pitch angle and add this to the angle_pitch variable.
-  angle_roll += (float)gyro_roll * 0.0000611;                                      //Calculate the traveled roll angle and add this to the angle_roll variable.
-  angle_yaw += (float)gyro_yaw * 0.0000611;                                        //Calculate the traveled yaw angle and add this to the angle_yaw variable.
+  angle_pitch += (float)gyro_pitch * 0.0000611f;                                    //Calculate the traveled pitch angle and add this to the angle_pitch variable.
+  angle_roll += (float)gyro_roll * 0.0000611f;                                      //Calculate the traveled roll angle and add this to the angle_roll variable.
+  angle_yaw += (float)gyro_yaw * 0.0000611f;                                        //Calculate the traveled yaw angle and add this to the angle_yaw variable.
   if (angle_yaw < 0) angle_yaw += 360;                                             //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
   else if (angle_yaw >= 360) angle_yaw -= 360;                                     //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
 
@@ -436,7 +436,7 @@ void loop() {
   //   Serial.println("    Result: " + String(angle_yaw) + " Compass: " + String(actual_compass_heading));
   // }
 
-  angle_yaw -= course_deviation(angle_yaw, actual_compass_heading) / 1200.0;       //Calculate the difference between the gyro and compass heading and make a small correction.
+  angle_yaw -= course_deviation(angle_yaw, actual_compass_heading) / 1200.0f;       //Calculate the difference between the gyro and compass heading and make a small correction.
   if (angle_yaw < 0) angle_yaw += 360;                                             //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
   else if (angle_yaw >= 360) angle_yaw -= 360;                                     //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
 
@@ -449,17 +449,17 @@ void loop() {
   // }
 
   //Accelerometer angle calculations
-  acc_total_vector = sqrt((acc_x * acc_x) + (acc_y * acc_y) + (acc_z * acc_z));    //Calculate the total accelerometer vector.
+  acc_total_vector = sqrtf((acc_x * acc_x) + (acc_y * acc_y) + (acc_z * acc_z));    //Calculate the total accelerometer vector.
 
   if (abs(acc_y) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
-    angle_pitch_acc = asin((float)acc_y / acc_total_vector) * 57.296;              //Calculate the pitch angle.
+    angle_pitch_acc = asin((float)acc_y / acc_total_vector) * 57.296f;              //Calculate the pitch angle.
   }
   if (abs(acc_x) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
-    angle_roll_acc = asin((float)acc_x / acc_total_vector) * 57.296;               //Calculate the roll angle.
+    angle_roll_acc = asin((float)acc_x / acc_total_vector) * 57.296f;               //Calculate the roll angle.
   }
 
-  angle_pitch = angle_pitch * 0.9996 + angle_pitch_acc * 0.0004;                   //Correct the drift of the gyro pitch angle with the accelerometer pitch angle.
-  angle_roll = angle_roll * 0.9996 + angle_roll_acc * 0.0004;                      //Correct the drift of the gyro roll angle with the accelerometer roll angle.
+  angle_pitch = angle_pitch * 0.9996f + angle_pitch_acc * 0.0004f;                   //Correct the drift of the gyro pitch angle with the accelerometer pitch angle.
+  angle_roll = angle_roll * 0.9996f + angle_roll_acc * 0.0004f;                      //Correct the drift of the gyro roll angle with the accelerometer roll angle.
 
   pitch_level_adjust = angle_pitch * 15;                                           //Calculate the pitch angle correction.
   roll_level_adjust = angle_roll * 15;                                             //Calculate the roll angle correction.
@@ -501,7 +501,7 @@ void loop() {
 
   //The battery voltage is needed for compensation.
   //A complementary filter is used to reduce noise.
-  battery_voltage = (battery_voltage * 0.92) + ((((float)analogRead(PA4) / 112.81) + battery_voltage_calibration) * 0.08);
+  battery_voltage = (battery_voltage * 0.92f) + ((((float)analogRead(PA4) / 112.81f) + battery_voltage_calibration) * 0.08f);
 
   //Turn on the led if battery voltage is to low. Default setting is 10.5V
   if (battery_voltage > 6.0 && battery_voltage < low_battery_warning && error == 0)error = 1;
@@ -527,11 +527,11 @@ void loop() {
     esc_3 = throttle + pid_output_pitch - pid_output_roll - pid_output_yaw;        //Calculate the pulse for esc 3 (rear-left - CCW).
     esc_4 = throttle - pid_output_pitch - pid_output_roll + pid_output_yaw;        //Calculate the pulse for esc 4 (front-left - CW).
 
-    if (battery_voltage < 12.40 && battery_voltage > 6.0) {                        //Is the battery connected?
-      esc_1 += (12.40 - battery_voltage) * battery_compensation;                   //Compensate the esc-1 pulse for voltage drop.
-      esc_2 += (12.40 - battery_voltage) * battery_compensation;                   //Compensate the esc-2 pulse for voltage drop.
-      esc_3 += (12.40 - battery_voltage) * battery_compensation;                   //Compensate the esc-3 pulse for voltage drop.
-      esc_4 += (12.40 - battery_voltage) * battery_compensation;                   //Compensate the esc-4 pulse for voltage drop.
+    if (battery_voltage < 12.40f && battery_voltage > 6.0) {                        //Is the battery connected?
+      esc_1 += (12.40f - battery_voltage) * battery_compensation;                   //Compensate the esc-1 pulse for voltage drop.
+      esc_2 += (12.40f - battery_voltage) * battery_compensation;                   //Compensate the esc-2 pulse for voltage drop.
+      esc_3 += (12.40f - battery_voltage) * battery_compensation;                   //Compensate the esc-3 pulse for voltage drop.
+      esc_4 += (12.40f - battery_voltage) * battery_compensation;                   //Compensate the esc-4 pulse for voltage drop.
     }
 
     if (esc_1 < motor_idle_speed) esc_1 = motor_idle_speed;                        //Keep the motors running.

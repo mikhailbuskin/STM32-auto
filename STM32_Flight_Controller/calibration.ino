@@ -92,7 +92,7 @@ void calibrate_level(void) {
   level_calibration_on = 0;
   gyro_signalen();
   //Accelerometer angle calculations
-  acc_total_vector = sqrt((acc_x * acc_x) + (acc_y * acc_y) + (acc_z * acc_z));    //Calculate the total accelerometer vector.
+  acc_total_vector = sqrtf((acc_x * acc_x) + (acc_y * acc_y) + (acc_z * acc_z));    //Calculate the total accelerometer vector.
 
   if (abs(acc_y) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
     angle_pitch_acc = asin((float)acc_y / acc_total_vector) * 57.296;              //Calculate the pitch angle.

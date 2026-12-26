@@ -14,7 +14,7 @@ void calculate_pid(void) {
   else if (pid_roll_setpoint_base < 1492)pid_roll_setpoint = pid_roll_setpoint_base - 1492;
 
   pid_roll_setpoint -= roll_level_adjust;                                          //Subtract the angle correction from the standardized receiver roll input value.
-  pid_roll_setpoint /= 3.0;                                                        //Divide the setpoint for the PID roll controller by 3 to get angles in degrees.
+  pid_roll_setpoint /= 3.0f;                                                        //Divide the setpoint for the PID roll controller by 3 to get angles in degrees.
 
 
   //The PID set point in degrees per second is determined by the pitch receiver input.
@@ -25,15 +25,15 @@ void calculate_pid(void) {
   else if (pid_pitch_setpoint_base < 1492)pid_pitch_setpoint = pid_pitch_setpoint_base - 1492;
 
   pid_pitch_setpoint -= pitch_level_adjust;                                        //Subtract the angle correction from the standardized receiver pitch input value.
-  pid_pitch_setpoint /= 3.0;                                                       //Divide the setpoint for the PID pitch controller by 3 to get angles in degrees.
+  pid_pitch_setpoint /= 3.0f;                                                       //Divide the setpoint for the PID pitch controller by 3 to get angles in degrees.
 
   //The PID set point in degrees per second is determined by the yaw receiver input.
   //In the case of deviding by 3 the max yaw rate is aprox 164 degrees per second ( (500-8)/3 = 164d/s ).
   pid_yaw_setpoint = 0;
   //We need a little dead band of 16us for better results.
   if (channel_3 > 1050) { //Do not yaw when turning off the motors.
-    if (channel_4 > 1508)pid_yaw_setpoint = (channel_4 - 1508) / 3.0;
-    else if (channel_4 < 1492)pid_yaw_setpoint = (channel_4 - 1492) / 3.0;
+    if (channel_4 > 1508)pid_yaw_setpoint = (channel_4 - 1508) / 3.0f;
+    else if (channel_4 < 1492)pid_yaw_setpoint = (channel_4 - 1492) / 3.0f;
   }
 
   //Roll calculations
