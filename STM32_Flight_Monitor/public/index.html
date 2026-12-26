@@ -1,6 +1,7 @@
 <html>
     <head>
-        <title>WebSocket</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Flight monitor</title>
         <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
         <!--add mobx-->
         <script src="https://unpkg.com/mobx/lib/mobx.umd.js"></script>
@@ -11,12 +12,18 @@
     </head>
     <body>
         <div id="map" style="width: 100%; height: 100%;"></div>
+        <section id="connection" aria-label="Connection status">
+            <div>
+                <strong id="connection-title" role="status">Connecting to monitor…</strong>
+                <div id="connection-detail"></div>
+                <div id="last-update"></div>
+                <div id="countdown" role="timer"></div>
+            </div>
+            <button id="retry" type="button" hidden>Retry now</button>
+        </section>
         <div class="leaflet-touch">
             <div class="leaflet-bottom leaflet-left">
-                <strong id="freshness" class="leaflet-control bg-danger text-white" role="status"></strong>
-                <div id="app" class="leaflet-bar leaflet-control my-panel">
-                    <div>No Drone Found</div>
-                </div>
+                <div id="app" class="leaflet-bar leaflet-control my-panel" hidden></div>
             </div>
             <div class="leaflet-bottom leaflet-right">
                 <div id="app2" class="leaflet-bar leaflet-control my-panel">
@@ -30,6 +37,7 @@
         <script src="icon.js"></script>
 
         <script src="map.js"></script>
+        <script src="connection.js"></script>
         <script src="data.js"></script>
     </body>
 </html>

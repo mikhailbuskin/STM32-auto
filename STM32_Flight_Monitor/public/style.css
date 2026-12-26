@@ -7,3 +7,57 @@ body {
   padding: 10px;
   background-color: white;
 }
+#connection {
+  position: absolute;
+  z-index: 1000;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(100% - 130px);
+  width: max-content;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: white;
+  color: #16293d;
+  box-shadow: 0 2px 12px #0d243833;
+  line-height: 1.4;
+  --signal: #a35a00;
+}
+#connection[data-state="live"] { --signal: #09845e; }
+#connection[data-state="error"] { --signal: #ce4238; }
+#connection-title::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--signal);
+  margin-right: 9px;
+}
+#connection-detail, #last-update, #countdown {
+  margin-left: 18px;
+  color: #506176;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#countdown { font-variant-numeric: tabular-nums; font-weight: bold; }
+#retry {
+  flex: none;
+  padding: 9px 13px;
+  background: #1757b5;
+  color: white;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: bold;
+}
+#retry:hover { background: #103f85; }
+#app[data-stale] { color: #64748b; }
+@media (max-width: 540px) {
+  #connection { top: 90px; max-width: calc(100% - 20px); gap: 8px; }
+}

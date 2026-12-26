@@ -1,9 +1,6 @@
-let ws;
-let lastFrameAt;
 function receiveTelemetry(event) {
   for (const tel of parseTelemetryData(event.data)) {
-    document.getElementById('freshness').textContent = '';
-    lastFrameAt = Date.now();
+    connection.received();
     // send document event to update the UI
     document.dispatchEvent(new CustomEvent('telemetry', { detail: tel }));
 
@@ -29,35 +26,16 @@ function receiveTelemetry(event) {
     `
 
     //document.getElementById('app').innerText = JSON.stringify(tel, null, 2);
+    document.getElementById('app').hidden = false;
     document.getElementById('app').innerText = text;
   }
 };
 
-function connect() {
-  ws = new WebSocket('ws://' + location.host);
-  ws.binaryType = 'arraybuffer';
-  ws.onmessage = receiveTelemetry;
-  const status = document.getElementById('freshness');
-  ws.onopen = () => {
-    status.textContent = 'Waiting for telemetry…';
-  };
-  ws.onclose = event => {
-    lastFrameAt = undefined;
-    buffer = new Uint8Array();
-    status.textContent = event.code === 1013
-      ? 'Serial port unavailable. Retrying…'
-      : 'Monitor disconnected. Reconnecting…';
-    setTimeout(connect, 2000);
-  };
-}
-
-setInterval(() => {
-  if (lastFrameAt === undefined || ws.readyState !== WebSocket.OPEN) return;
-  const age = Math.floor((Date.now() - lastFrameAt) / 1000);
-  document.getElementById('freshness').textContent =
-    age >= 2 ? 'Stale telemetry · last received ' + age + ' s ago' : '';
-}, 500);
-connect();
+const connection = monitorConnection(receiveTelemetry, () => {
+  buffer = new Uint8Array();
+  clearTimeout(sendTimer);
+  stopWaypointsProcess?.();
+});
 
 let buffer = new Uint8Array();
 function* parseTelemetryData(data) {
@@ -190,7 +168,7 @@ function sendTelemetryData(lat, lon) {
   function trySend() {
     if (sendCounter < 1) {
       console.log('Try attempt:', sendCounter);
-      ws.send(buff);
+      connection.socket.send(buff);
       sendCounter++;
       setTimeout(trySend, 1000);
     } else {

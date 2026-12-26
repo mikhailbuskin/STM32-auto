@@ -1,3 +1,4 @@
+let stopWaypointsProcess = null;
 const map = L.map('map').setView([33.674394, -117.800962], 18);
 
 // layers
@@ -71,7 +72,6 @@ function removeWaypoint(waypoint) {
     });
 }
 
-let stopWaypointsProcess = null;
 let isWaypointStarted = false;
 function startWaypoints() {
     isWaypointStarted = false;

@@ -26,24 +26,39 @@ async function start() {
         : SerialPort.binding;
     server.listen(number, '127.0.0.1', () =>
         console.log('Monitor at http://127.0.0.1:' + number));
-    let port;
+    let port, retryTimer, serialStatus;
+    let retryDelay = 2000;
+    function reportSerial(state, retryAt = 0) {
+        serialStatus = JSON.stringify({ state, path: serialPath, retryAt });
+        for (const ws of wss.clients)
+            if (ws.readyState === WebSocket.OPEN) ws.send(serialStatus);
+    }
     function openPort() {
+        if (port) return;
+        clearTimeout(retryTimer);
+        reportSerial('opening');
         // A write error can destroy the stream. Start each attempt with a fresh one.
         const current = new SerialPort({ path: serialPath, baudRate: 9600, binding, autoOpen: false });
         port = current;
         function disconnect(error) {
             if (port !== current) return;
             port = null;
-            console.warn('Retrying', serialPath, 'in 2 seconds.', error?.message || '');
-            setTimeout(openPort, 2000);
-            for (const ws of wss.clients) ws.close(1013, 'Serial port unavailable');
+            console.warn(serialPath, error?.message || 'Serial port closed');
+            retryTimer = setTimeout(openPort, retryDelay);
+            reportSerial('offline', Date.now() + retryDelay);
+            retryDelay = Math.min(60000, retryDelay * 2);
             if (current.isOpen) current.close();
         }
         current.on('close', disconnect);
         current.on('error', disconnect);
-        current.on('open', () => console.log('Monitoring', serialPath));
+        current.on('open', () => {
+            if (current !== port) return;
+            console.log('Monitoring', serialPath);
+            reportSerial('open');
+        });
         current.on('data', data => {
             if (current !== port) return;
+            retryDelay = 2000;
             for (const ws of wss.clients)
                 if (ws.readyState === WebSocket.OPEN) ws.send(data);
         });
@@ -51,10 +66,15 @@ async function start() {
     }
     wss.on('connection', ws => {
         ws.on('error', console.error);
-        if (!port?.isOpen) return ws.close(1013, 'Serial port unavailable');
+        ws.send(serialStatus);
         ws.on('message', (data, binary) => {
             if (ws.readyState !== WebSocket.OPEN) return;
-            if (!port?.isOpen) return ws.close(1013, 'Serial port unavailable');
+            if (!binary && data.toString() === 'retry') {
+                if (!port) openPort();
+                else ws.send(serialStatus);
+                return;
+            }
+            if (!port?.isOpen) return ws.send(serialStatus);
             if (!binary || data.length !== 13) return ws.close(1008, 'Invalid waypoint');
             port.write(data);
         });
