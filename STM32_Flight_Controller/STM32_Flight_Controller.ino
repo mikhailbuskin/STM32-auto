@@ -77,8 +77,10 @@ float low_battery_warning = 10.5;          //Set the battery warning at 10.5V (d
 //uint16_t = unsigned 16 bit integer
 
 uint8_t last_channel_1, last_channel_2, last_channel_3, last_channel_4;
-uint8_t check_byte, flip32, start;
-uint8_t error, error_counter, error_led;
+uint8_t check_byte, flip32;
+volatile uint8_t start;
+volatile uint8_t error;
+uint8_t error_counter, error_led;
 uint8_t flight_mode, flight_mode_counter, flight_mode_led;
 uint8_t takeoff_detected, manual_altitude_change;
 uint8_t telemetry_send_byte, telemetry_bit_counter, telemetry_loop_counter;
@@ -94,13 +96,15 @@ int16_t temperature, count_var;
 int16_t acc_x, acc_y, acc_z;
 int16_t gyro_pitch, gyro_roll, gyro_yaw;
 
-int32_t channel_1_start, channel_1, channel_1_base, pid_roll_setpoint_base;
-int32_t channel_2_start, channel_2, channel_2_base, pid_pitch_setpoint_base;
-int32_t channel_3_start, channel_3;
-int32_t channel_4_start, channel_4;
-int32_t channel_5_start, channel_5;
-int32_t channel_6_start, channel_6;
-int32_t measured_time, measured_time_start, receiver_watchdog;
+volatile int32_t channel_1, channel_2, channel_3, channel_4, channel_5, channel_6;
+int32_t channel_1_start, channel_1_base, pid_roll_setpoint_base;
+int32_t channel_2_start, channel_2_base, pid_pitch_setpoint_base;
+int32_t channel_3_start;
+int32_t channel_4_start;
+int32_t channel_5_start;
+int32_t channel_6_start;
+int32_t measured_time, measured_time_start;
+volatile int32_t receiver_watchdog;
 int32_t acc_total_vector, acc_total_vector_at_start;
 int32_t gyro_roll_cal, gyro_pitch_cal, gyro_yaw_cal;
 int16_t acc_pitch_cal_value;
@@ -184,12 +188,14 @@ int32_t lat_gps_home, lon_gps_home;
 uint8_t si_check_byte;
 //uint8_t temp_byte;
 int8_t si_rising_edge_set;
-int16_t si_time_array[200];
+volatile int16_t si_time_array[200];
 int8_t si_print_flag = 1;
-uint8_t si_time_array_counter, si_time_array_counter_2, si_received_bytes_counter;
+volatile uint8_t si_time_array_counter;
+uint8_t si_time_array_counter_2, si_received_bytes_counter;
 uint8_t si_received_bytes[30], si_level, si_byte_counter, new_waypoint_available;
 int32_t wp_lat_gps, wp_lon_gps;
-int32_t si_measured_time, si_measured_time_start, si_last_input_change, si_last_input_change_previous;
+int32_t si_measured_time, si_measured_time_start;
+volatile uint32_t si_last_input_change, si_last_input_change_previous;
 
 //Fly waypoints
 uint8_t fly_to_new_waypoint, fly_to_new_waypoint_step, waypoint_monitor;

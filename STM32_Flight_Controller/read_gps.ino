@@ -39,9 +39,10 @@ void read_gps(void) {
       message_counter = 0;                                                                               //Reset the message_counter variable because we want to start writing at the begin of the array.
     }
     // keep reading
-    else if (message_counter <= 99) {
+    else if (message_counter < 99) {
       message_counter ++;                                                   //If the received byte does not equal a $ character, increase the message_counter variable.
     }
+    else continue;
     // put read char to buffer
     incomming_message[message_counter] = read_serial_byte;                                               //Write the new received byte to the new position in the incomming_message array.
     // found end of the string, we out

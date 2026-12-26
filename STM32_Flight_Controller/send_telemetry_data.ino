@@ -86,7 +86,10 @@ void send_telemetry_data(void) {
 
 
   //After 125 loops the telemetry_loop_counter variable is reset. This way the telemetry data is send every half second.
-  if (telemetry_loop_counter == 125)telemetry_loop_counter = 0;                             //After 125 loops reset the telemetry_loop_counter variable
+  if (telemetry_loop_counter == 125) {
+    telemetry_loop_counter = 0;
+    return;
+  }
 
   //Send the telemetry_send_byte via the serial protocol via ouput PB0.
   //Send a start bit first.
