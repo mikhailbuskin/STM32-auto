@@ -5,7 +5,7 @@ const sent = [], received = [];
 let socket, checkAge, now = 0;
 const elements = {};
 function element(id) {
-  return elements[id] ??= { dataset: {}, toggleAttribute() {} };
+  return elements[id] ??= { dataset: {}, toggleAttribute() {}, replaceChildren(...rows) { this.rows = rows; } };
 }
 const title = element('connection-title'), countdown = element('countdown'), retry = element('retry');
 const context = vm.createContext({
@@ -18,7 +18,9 @@ const context = vm.createContext({
     send(data) { sent.push(Buffer.from(data)); }
     close() { this.readyState = 3; }
   },
-  document: { dispatchEvent(e) { received.push(e.detail); }, getElementById: element },
+  document: {
+    createElement() { return { append(id, label) { this.code = id.textContent; this.label = label; } }; },
+    dispatchEvent(e) { received.push(e.detail); }, getElementById: element },
   CustomEvent: class { constructor(name, options) { this.detail = options.detail; } },
   clearTimeout() {}
 });
@@ -133,3 +135,26 @@ attempts[2].close();
 assert.equal(retries.length, 1);
 assert.equal(retries[0].ms, 2000);
 console.log('Serial reconnect tests passed');
+
+function sendErrors(extra, live) {
+  const f = Buffer.from(frame);
+  f[2] = extra;
+  f[16] = 1 | (live << 1);
+  f[33] = f.subarray(2, 33).reduce((a, b) => a ^ b, 0);
+  feed(f);
+  assert.equal(received.at(-1).heading_lock, 1);
+  return element('error-list').rows.map(row => row.code);
+}
+assert.equal(sendErrors(0x8f, 0x7f).length, 11);
+assert.deepEqual(sendErrors(0x81, 0x30), ['E08', 'E01', 'E03']);
+assert.deepEqual(sendErrors(0x81, 0x20), ['E01', 'E03']);
+assert.deepEqual(sendErrors(1, 0x20), ['E01']);
+assert.deepEqual(sendErrors(0x90, 1), ['E09']);
+assert.match(element('error-list').rows[0].label, /Startup/);
+now += 2000;
+checkAge();
+assert.equal(element('error-age').hidden, false);
+assert.deepEqual(sendErrors(0x80, 0), []);
+assert.equal(element('error-age').hidden, true);
+assert.equal(element('error-count').textContent, 'None reported');
+console.log('Drone error panel tests passed');

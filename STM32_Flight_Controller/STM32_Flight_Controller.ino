@@ -16,6 +16,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////
 
 #include <EEPROM.h>
+#include "DroneErrors.h"
 #include <Wire.h>                          //Include the Wire.h library so we can communicate with the gyro.
 TwoWire HWire(PB11, PB10);          //Initiate I2C port 2 at 400kHz.
 
@@ -79,7 +80,6 @@ float low_battery_warning = 10.5;          //Set the battery warning at 10.5V (d
 uint8_t last_channel_1, last_channel_2, last_channel_3, last_channel_4;
 uint8_t check_byte, flip32;
 volatile uint8_t start;
-volatile uint8_t error;
 uint8_t error_counter, error_led;
 uint8_t flight_mode, flight_mode_counter, flight_mode_led;
 uint8_t takeoff_detected, manual_altitude_change;
@@ -213,6 +213,18 @@ int counter = 0;
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //Setup routine
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// A failed startup probe still blocks arming. Keep diagnostics available.
+void startup_failure(uint8_t led, uint8_t code) {
+  start = 0;
+  startup_led = led;
+  errors[code] = true;
+  while (true) {
+    error_signal();
+    send_telemetry_data();
+    delay(4);
+  }
+}
+
 void setup() {
   analogReadResolution(12);
   pinMode(PA4, INPUT_ANALOG);                                     //This is needed for reading the analog value of port A4.
@@ -245,30 +257,20 @@ void setup() {
   HWire.begin();
   HWire.setClock(400000);                                                //Start the I2C as master
   HWire.beginTransmission(gyro_address);                        //Start communication with the MPU-6050.
-  error = HWire.endTransmission();                              //End the transmission and register the exit status.
-  while (error != 0) {                                          //Stay in this loop because the MPU-6050 did not responde.
-    error = 1;                                                  //Set the error status to 1.
-    error_signal();                                             //Show the error via the red LED.
-    delay(4);                                                   //Simulate a 250Hz refresch rate as like the main loop.
-  }
+  errors[NO_IMU] = HWire.endTransmission() != 0;
 
   //Check if the compass is responding.
   HWire.beginTransmission(compass_address);                     //Start communication with the HMC5883L.
-  error = HWire.endTransmission();                              //End the transmission and register the exit status.
-  while (error != 0) {                                          //Stay in this loop because the HMC5883L did not responde.
-    error = 2;                                                  //Set the error status to 2.
-    error_signal();                                             //Show the error via the red LED.
-    delay(4);                                                   //Simulate a 250Hz refresch rate as like the main loop.
-  }
+  errors[NO_COMPASS] = HWire.endTransmission() != 0;
 
   //Check if the MS5611 barometer is responding.
   HWire.beginTransmission(MS5611_address);                      //Start communication with the MS5611.
-  error = HWire.endTransmission();                              //End the transmission and register the exit status.
-  while (error != 0) {                                          //Stay in this loop because the MS5611 did not responde.
-    error = 3;                                                  //Set the error status to 2.
-    error_signal();                                             //Show the error via the red LED.
-    delay(4);                                                   //Simulate a 250Hz refresch rate as like the main loop.
-  }
+  errors[NO_PRESSURE] = HWire.endTransmission() != 0;
+
+  // Report every failed probe before blocking startup.
+  if (errors[NO_IMU]) startup_failure(1, NO_IMU);
+  if (errors[NO_COMPASS]) startup_failure(2, NO_COMPASS);
+  if (errors[NO_PRESSURE]) startup_failure(3, NO_PRESSURE);
 
   gyro_setup();                                                 //Initiallize the gyro and set the correct registers.
   setup_compass();                                              //Initiallize the compass and set the correct registers.
@@ -287,11 +289,15 @@ void setup() {
 
   //Wait until the receiver is active.
   while (channel_1 < 990 || channel_2 < 990 || channel_3 < 990 || channel_4 < 990)  {
-    error = 4;                                                  //Set the error status to 4.
-    error_signal();                                             //Show the error via the red LED.
-    delay(4);                                                   //Delay 4ms to simulate a 250Hz loop
+    startup_led = 4;
+    errors[NO_RECEIVER] = true;
+    error_signal();
+    send_telemetry_data();
+    delay(4);
   }
-  error = 0;                                                    //Reset the error status to 0.
+  startup_led = 0;
+  errors[NO_RECEIVER] = false;
+
 
 
   //When everything is done, turn off the led.
@@ -346,12 +352,12 @@ void setup() {
 void loop() {
   counter++;
   if (receiver_watchdog < 750)receiver_watchdog ++;
-  if (receiver_watchdog == 750 && start == 2) {
+  errors[NO_RECEIVER] = receiver_watchdog == 750 && start == 2;
+  if (errors[NO_RECEIVER]) {
     channel_1 = 1500;
     channel_2 = 1500;
     channel_3 = 1500;
     channel_4 = 1500;
-    error = 8;
     if (number_used_sats > 5) {
       if (home_point_recorded == 1)channel_5 = 2000;
       else channel_5 = 1750;
@@ -504,7 +510,7 @@ void loop() {
   battery_voltage = (battery_voltage * 0.92f) + ((((float)analogRead(PA4) / 112.81f) + battery_voltage_calibration) * 0.08f);
 
   //Turn on the led if battery voltage is to low. Default setting is 10.5V
-  if (battery_voltage > 6.0 && battery_voltage < low_battery_warning && error == 0)error = 1;
+  errors[LOW_VOLTAGE] = battery_voltage > 6.0 && battery_voltage < low_battery_warning;
 
 
   //The variable base_throttle is calculated in the following part. It forms the base throttle for every motor.
@@ -568,7 +574,11 @@ void loop() {
   //the Q&A page:
   //! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
 
-  if (micros() - loop_timer > 4050)error = 2;                                      //Output an error if the loop time exceeds 4050us.
+  // Keep a brief overrun visible for at least one telemetry frame.
+  static uint8_t late_loops_remaining;
+  if (micros() - loop_timer > 4050) late_loops_remaining = 125;
+  else if (late_loops_remaining) --late_loops_remaining;
+  errors[LATE_LOOP] = late_loops_remaining != 0;
   while (micros() - loop_timer < 4000);                                            //We wait until 4000us are passed.
   loop_timer = micros();                                                           //Set the timer for the next loop.
 }

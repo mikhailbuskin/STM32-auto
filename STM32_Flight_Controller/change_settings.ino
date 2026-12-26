@@ -11,11 +11,10 @@ void change_settings(void) {
   adjustable_setting_2 = variable_2_to_adjust;
   adjustable_setting_3 = variable_3_to_adjust;
 
-  for (error = 0; error < 150; error ++) {
+  for (int i = 0; i < 150; ++i) {
     delay(20);
     send_telemetry_data();
   }
-  error = 0;
 
   while (channel_6 >= 1900) {
     delayMicroseconds(3700);

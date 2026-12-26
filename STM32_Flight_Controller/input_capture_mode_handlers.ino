@@ -11,7 +11,6 @@ void handler_channel_1(void) {
   if (measured_time > 3000) {
     channel_select_counter = 0;
     receiver_watchdog = 0;
-    if (error == 8 && start == 2)error = 0;
   }
   else channel_select_counter++;
     if (channel_select_counter == 1)channel_1 = measured_time;

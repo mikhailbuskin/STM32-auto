@@ -14,6 +14,7 @@ void green_led(int8_t level) {
 //In this part the error LED signal is generated.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void error_signal(void) {
+  const uint8_t error = priority_error(true);
   if (error >= 100) red_led(HIGH);                                                         //When the error is 100 the LED is always on.
   else if (error_timer < millis()) {                                                       //If the error_timer value is smaller that the millis() function.
     error_timer = millis() + 250;                                                          //Set the next error_timer interval at 250ms.

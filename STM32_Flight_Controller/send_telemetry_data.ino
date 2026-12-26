@@ -3,12 +3,14 @@
 //The output for the serial monitor is PB0. Protocol is 1 start bit, 8 data bits, no parity, 1 stop bit.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void send_telemetry_data(void) {
+  static uint8_t frame_faults;
   telemetry_loop_counter++;                                                                 //Increment the telemetry_loop_counter variable.
   if (telemetry_loop_counter == 1)telemetry_send_byte = 'J';                                //Send a J as start signature.
   if (telemetry_loop_counter == 2)telemetry_send_byte = 'B';                                //Send a B as start signature.
   if (telemetry_loop_counter == 3) {
     check_byte = 0;
-    telemetry_send_byte = error;                              //Send the error as a byte.
+    frame_faults = live_errors();
+    telemetry_send_byte = extra_errors();
   }
   if (telemetry_loop_counter == 4)telemetry_send_byte = flight_mode + return_to_home_step + waypoint_monitor;                       //Send the flight mode as a byte.
   if (telemetry_loop_counter == 5)telemetry_send_byte = battery_voltage * 10;               //Send the battery voltage as a byte.
@@ -41,7 +43,7 @@ void send_telemetry_data(void) {
     telemetry_send_byte = telemetry_buffer_byte;                                            //Send the first 8 bytes of the compass heading variable.
   }
   if (telemetry_loop_counter == 16)telemetry_send_byte = telemetry_buffer_byte >> 8;        //Send the last 8 bytes of the compass heading variable.
-  if (telemetry_loop_counter == 17)telemetry_send_byte = heading_lock;                      //Send the heading_lock variable as a byte.
+  if (telemetry_loop_counter == 17)telemetry_send_byte = heading_lock | (frame_faults << 1);                      //Send the heading_lock variable as a byte.
   if (telemetry_loop_counter == 18)telemetry_send_byte = number_used_sats;                  //Send the number_used_sats variable as a byte.
   if (telemetry_loop_counter == 19)telemetry_send_byte = fix_type;                          //Send the fix_type variable as a byte.
   if (telemetry_loop_counter == 20) {

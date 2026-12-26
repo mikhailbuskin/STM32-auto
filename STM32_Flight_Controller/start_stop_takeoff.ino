@@ -4,6 +4,7 @@
 void start_stop_takeoff(void) {
   if (channel_3 < 1050 && channel_4 < 1050)start = 1;                              //For starting the motors: throttle low and yaw left (step 1).
   if (start == 1 && channel_4 > 1450) {                        //When yaw stick is back in the center position start the motors (step 2).
+    errors[INVALID_HOVER] = errors[NO_TAKEOFF] = errors[TAKEOFF_RANGE] = false;
     throttle = motor_idle_speed;                                                   //Set the base throttle to the motor_idle_speed variable.
     angle_pitch = angle_pitch_acc;                                                 //Set the gyro pitch angle equal to the accelerometer pitch angle when the quadcopter is started.
     angle_roll = angle_roll_acc;                                                   //Set the gyro roll angle equal to the accelerometer roll angle when the quadcopter is started.
@@ -33,7 +34,7 @@ void start_stop_takeoff(void) {
       pid_output_yaw = 0;
     }
     else if (manual_takeoff_throttle) {                                            //If the manual hover throttle value is invalid.
-      error = 5;                                                                   //Error = 5.
+      errors[INVALID_HOVER] = true;                                                                   //Error = 5.
       takeoff_throttle = 0;                                                        //No hover throttle compensation.
       start = 0;                                                                   //Set the start variable to 0 to stop the motors.
     }
@@ -46,7 +47,7 @@ void start_stop_takeoff(void) {
 
   if (takeoff_detected == 0 && start == 2) {                                       //When the quadcopter is started and no take-off is detected.
     if (channel_3 > 1480 && throttle < 1750) throttle++;                           //When the throttle is half way or higher, increase the throttle.
-    if (throttle == 1750)error = 6;                                                //If take-off is not detected when the throttle has reached 1700: error = 6.
+    if (throttle == 1750)errors[NO_TAKEOFF] = true;                                                //If take-off is not detected when the throttle has reached 1700: error = 6.
     if (channel_3 <= 1480) {                                                       //When the throttle is below the center stick position.
       if (throttle > motor_idle_speed)throttle--;                                  //Lower the throttle to the motor_idle_speed variable.
       //Reset the PID controllers for a smooth take-off.
@@ -64,11 +65,12 @@ void start_stop_takeoff(void) {
     }
     if (acc_z_average_short_total / 25 - acc_total_vector_at_start > 800) {        //A take-off is detected when the quadcopter is accelerating.
       takeoff_detected = 1;                                                        //Set the take-off detected variable to 1 to indicate a take-off.
+      errors[NO_TAKEOFF] = false;
       pid_altitude_setpoint = ground_pressure - 22;                                //Set the altitude setpoint at groundlevel + approximately 2.2 meters.
       if (throttle > 1400 && throttle < 1700) takeoff_throttle = throttle - 1530;  //If the automated throttle is between 1400 and 1600us during take-off, calculate take-off throttle.
       else {                                                                       //If the automated throttle is not between 1400 and 1600us during take-off.
         takeoff_throttle = 0;                                                      //No take-off throttle is calculated.
-        error = 7;                                                                 //Show error 7 on the red LED.
+        errors[TAKEOFF_RANGE] = true;                                                                 //Show error 7 on the red LED.
       }
     }
   }

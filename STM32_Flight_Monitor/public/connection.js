@@ -19,6 +19,7 @@ function monitorConnection(onData, onDisconnect) {
     timer.textContent = '';
     deadline = retryAt = 0;
     app.toggleAttribute('data-stale', state !== 'live');
+    document.getElementById('error-age').hidden = state === 'live' || lastFrameAt === undefined;
   }
 
   function countdown() {

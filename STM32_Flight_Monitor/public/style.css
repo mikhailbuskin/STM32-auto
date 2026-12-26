@@ -61,3 +61,52 @@ body {
 @media (max-width: 540px) {
   #connection { top: 90px; max-width: calc(100% - 20px); gap: 8px; }
 }
+
+#drone-errors {
+  width: min(290px, calc(100vw - 110px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: white;
+  color: #16293d;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #0d243833;
+  line-height: 1.4;
+}
+#drone-errors header, #error-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#drone-errors header { justify-content: space-between; flex-wrap: wrap; }
+#error-count {
+  border-radius: 12px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: bold;
+  background: #eff3f8;
+  color: #506176;
+}
+#error-count[data-state="error"], #error-list span {
+  color: #a42c24;
+  background: #fff0ed;
+}
+#error-count[data-state="clear"] { color: #076348; background: #e1f7ef; }
+#error-age { color: #985000; margin-top: 6px; font-size: 13px; }
+#error-list {
+  padding: 0;
+  margin: 0;
+  max-height: 26vh;
+  overflow-y: auto;
+  list-style: none;
+}
+#error-list li { margin-top: 8px; font-size: 13px; }
+#error-list span {
+  padding: 3px 5px;
+  border-radius: 4px;
+  font: bold 12px monospace;
+}
+#app { max-height: 34vh; overflow-y: auto; }
+@media (max-width: 540px), (max-height: 600px) {
+  #app { max-height: 20vh; max-width: calc(100vw - 110px); }
+  #error-list { max-height: 16vh; }
+}

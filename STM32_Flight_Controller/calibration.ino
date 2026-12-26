@@ -63,13 +63,16 @@ void calibrate_level(void) {
   acc_pitch_cal_value = 0;
   acc_roll_cal_value = 0;
 
-  for (error = 0; error < 64; error ++) {
+  bool valid = true;
+  for (int i = 0; i < 64; ++i) {
     send_telemetry_data();                                                   //Send telemetry data to the ground station.
     gyro_signalen();
     acc_pitch_cal_value += acc_y;
     acc_roll_cal_value += acc_x;
-    if (acc_y > 500 || acc_y < -500)error = 80;
-    if (acc_x > 500 || acc_x < -500)error = 80;
+    if (acc_y > 500 || acc_y < -500 || acc_x > 500 || acc_x < -500) {
+      valid = false;
+      break;
+    }
     delayMicroseconds(3700);
   }
 
@@ -77,18 +80,17 @@ void calibrate_level(void) {
   acc_roll_cal_value /= 64;
 
   red_led(LOW);
-  if (error < 80) {
+  errors[LEVEL_FAILED] = !valid;
+  if (valid) {
     const int16_t offsets[] = {acc_pitch_cal_value, acc_roll_cal_value};
     saveCalibration(levelAddress, offsets, 2);
-    for (error = 0; error < 15; error ++) {
+    for (int i = 0; i < 15; ++i) {
       green_led(HIGH);
       delay(50);
       green_led(LOW);
       delay(50);
     }
-    error = 0;
   }
-  else error = 3;
   level_calibration_on = 0;
   gyro_signalen();
   //Accelerometer angle calculations

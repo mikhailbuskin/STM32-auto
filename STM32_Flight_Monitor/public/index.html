@@ -23,6 +23,14 @@
         </section>
         <div class="leaflet-touch">
             <div class="leaflet-bottom leaflet-left">
+                <section id="drone-errors" class="leaflet-control" aria-labelledby="errors-title">
+                    <header>
+                        <strong id="errors-title">Drone errors</strong>
+                        <span id="error-count" role="status">Waiting for data</span>
+                    </header>
+                    <div id="error-age" hidden>Last known state</div>
+                    <ul id="error-list" aria-live="polite"></ul>
+                </section>
                 <div id="app" class="leaflet-bar leaflet-control my-panel" hidden></div>
             </div>
             <div class="leaflet-bottom leaflet-right">

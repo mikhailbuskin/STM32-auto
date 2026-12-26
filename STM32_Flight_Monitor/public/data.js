@@ -1,6 +1,47 @@
+// Error IDs match the controller's in-flight LED codes.
+const errorLabels = [
+  '', 'Low battery', 'Control loop overrun', 'Level calibration failed',
+  'GPS fix unavailable', 'Invalid hover throttle', 'Takeoff not detected',
+  'Takeoff throttle out of range', 'Receiver signal missing',
+  'IMU unavailable', 'Barometer unavailable', 'Compass unavailable'
+];
+
+function decodeErrors(errorByte, faults) {
+  const codes = [9, 10, 11, 4, 8, 1, 2].filter((_, bit) => faults & (1 << bit));
+  if (errorByte & 0x80) {
+    [3, 5, 6, 7].forEach((code, bit) => {
+      if (errorByte & (1 << bit)) codes.push(code);
+    });
+  } else if (errorByte && !codes.includes(errorByte)) {
+    codes.push(errorByte); // Earlier frames sent one priority code.
+  }
+  const startup = (errorByte & 0x90) === 0x90;
+  return codes.map(code => ({
+    code, label: (startup ? 'Startup · ' : '') + (errorLabels[code] || 'Unknown error')
+  }));
+}
+
+let previousErrors;
+function renderErrors(errors) {
+  const key = errors.map(error => error.code + error.label).join(',');
+  if (previousErrors === key) return;
+  previousErrors = key;
+  const count = document.getElementById('error-count');
+  count.textContent = errors.length ? errors.length + ' reported' : 'None reported';
+  count.dataset.state = errors.length ? 'error' : 'clear';
+  document.getElementById('error-list').replaceChildren(...errors.map(({code, label}) => {
+    const row = document.createElement('li');
+    const id = document.createElement('span');
+    id.textContent = 'E' + String(code).padStart(2, '0');
+    row.append(id, label);
+    return row;
+  }));
+}
+
 function receiveTelemetry(event) {
   for (const tel of parseTelemetryData(event.data)) {
     connection.received();
+    renderErrors(tel.errors);
     // send document event to update the UI
     document.dispatchEvent(new CustomEvent('telemetry', { detail: tel }));
 
@@ -66,7 +107,7 @@ function* parseTelemetryData(data) {
 let max_altitude_meters = -Infinity;
 function decodeTelemetry(packet) {
   const home_lat_gps = 0, home_lon_gps = 0;
-  let error = packet[0];
+  const errorByte = packet[0];
   let flight_mode = packet[1];
   let flight_mode_str = "";
   if (flight_mode == 1) flight_mode_str = "1-Auto level";
@@ -100,7 +141,8 @@ function decodeTelemetry(packet) {
   max_altitude_meters = Math.max(max_altitude_meters, altitude_meters);
   let takeoff_throttle = packet[10] | (packet[11] << 8);
   let actual_compass_heading = packet[12] | (packet[13] << 8);
-  let heading_lock = packet[14];
+  const heading_lock = packet[14] & 1;
+  const faults = packet[14] >> 1;
   let number_used_sats = packet[15];
   let fix_type = packet[16];
   let lat = (packet[17] | (packet[18] << 8) | (packet[19] << 16) | (packet[20] << 24)) / 1000000.0;
@@ -119,7 +161,7 @@ function decodeTelemetry(packet) {
 
   // Return the structured telemetry data
   return {
-    error,
+    errors: decodeErrors(errorByte, faults),
     flight_mode,
     battery_voltage,
     battery_bar_level,

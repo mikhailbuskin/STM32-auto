@@ -148,6 +148,7 @@ void read_gps(void) {
   if (new_gps_data_available) {                                                                           //If there is a new set of GPS data available.
     if (number_used_sats < 8)digitalWrite(STM32_board_LED, !digitalRead(STM32_board_LED));                //Change the LED on the STM32 to indicate GPS reception.
     else digitalWrite(STM32_board_LED, LOW);                                                              //Turn the LED on the STM solid on (LED function is inverted). Check the STM32 schematic.
+    errors[NO_GPS] = false;
     gps_watchdog_timer = millis();                                                                        //Reset the GPS watch dog tmer.
     new_gps_data_available = 0;                                                                           //Reset the new_gps_data_available variable.
 
@@ -234,7 +235,7 @@ void read_gps(void) {
   if (gps_watchdog_timer + 1000 < millis()) {                                                             //If the watchdog timer is exceeded the GPS signal is missing.
     if (flight_mode >= 3 && start > 0) {                                                                  //If flight mode is set to 3 (GPS hold).
       flight_mode = 2;                                                                                    //Set the flight mode to 2.
-      error = 4;                                                                                          //Output an error.
+      errors[NO_GPS] = true;                                                                                          //Output an error.
     }
   }
 
