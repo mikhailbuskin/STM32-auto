@@ -8,7 +8,6 @@ void send_telemetry_data(void) {
   if (telemetry_loop_counter == 1)telemetry_send_byte = 'J';                                //Send a J as start signature.
   if (telemetry_loop_counter == 2)telemetry_send_byte = 'B';                                //Send a B as start signature.
   if (telemetry_loop_counter == 3) {
-    check_byte = 0;
     frame_faults = live_errors();
     telemetry_send_byte = extra_errors();
   }
@@ -84,8 +83,10 @@ void send_telemetry_data(void) {
   if (telemetry_loop_counter == 33)telemetry_send_byte = telemetry_buffer_byte >> 8;        //Send the next 8 bytes of the adjustable setting 3.
 
 
-  if (telemetry_loop_counter == 34)telemetry_send_byte = check_byte;                        //Send the check-byte.
-
+  if (telemetry_loop_counter == 1) telemetry_crc = 0xffff;
+  if (telemetry_loop_counter <= 33) telemetry_crc = crcUpdate(telemetry_crc, telemetry_send_byte);
+  if (telemetry_loop_counter == 34) telemetry_send_byte = telemetry_crc;
+  if (telemetry_loop_counter == 35) telemetry_send_byte = telemetry_crc >> 8;
 
   //After 125 loops the telemetry_loop_counter variable is reset. This way the telemetry data is send every half second.
   if (telemetry_loop_counter == 125) {
@@ -95,8 +96,7 @@ void send_telemetry_data(void) {
 
   //Send the telemetry_send_byte via the serial protocol via ouput PB0.
   //Send a start bit first.
-  if (telemetry_loop_counter <= 34) {
-    check_byte ^= telemetry_send_byte;
+  if (telemetry_loop_counter <= 35) {
     GPIOB->BSRR = 0b1 << 16;                                                             //Reset output PB0 to 0 to create a start bit.
     delay_micros_timer = micros() + 104;
     while (delay_micros_timer > micros());

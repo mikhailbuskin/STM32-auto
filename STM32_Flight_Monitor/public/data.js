@@ -90,15 +90,13 @@ function* parseTelemetryData(data) {
       i++;
       continue;
     }
-    if (bytes.length - i < 34) break;
-    const frame = bytes.subarray(i, i + 34);
-    let checksum = 0;
-    for (let j = 2; j < 33; j++) checksum ^= frame[j];
-    if (checksum !== frame[33]) {
+    if (bytes.length - i < 35) break;
+    const frame = bytes.subarray(i, i + 35);
+    if (crc16(frame.subarray(0, 33)) !== (frame[33] | frame[34] << 8)) {
       i++;
       continue;
     }
-    i += 34;
+    i += 35;
     yield decodeTelemetry(frame.subarray(2));
   }
   buffer = bytes.slice(i);
@@ -225,7 +223,7 @@ function sendTelemetryData(lat, lon) {
 }
 
 function generateWRPacket(lat, lon) {
-  let send_buffer = new Uint8Array(13);
+  let send_buffer = new Uint8Array(12);
 
   send_buffer[0] = 'W'.charCodeAt(0);
   send_buffer[1] = 'P'.charCodeAt(0);
@@ -243,13 +241,9 @@ function generateWRPacket(lat, lon) {
   send_buffer[7] = (click_lon >> 8) & 0xFF;
   send_buffer[6] = click_lon & 0xFF;
 
-  send_buffer[10] = '-'.charCodeAt(0);
-
-  let check_byte = 0;
-  for (let temp_byte = 0; temp_byte <= 10; temp_byte++) {
-    check_byte ^= send_buffer[temp_byte];
-  }
-  send_buffer[11] = check_byte;
+  const crc = crc16(send_buffer.subarray(0, 10));
+  send_buffer[10] = crc & 0xff;
+  send_buffer[11] = crc >> 8;
 
   return send_buffer;
 }

@@ -17,7 +17,7 @@ async function start() {
     app.use(express.static(path.join(__dirname, 'public')));
     const server = http.createServer(app);
     const wss = new WebSocket.Server({
-        server, maxPayload: 13,
+        server, maxPayload: 12,
         verifyClient: ({ origin }) => ['localhost', '127.0.0.1'].some(
             host => origin === 'http://' + host + ':' + number)
     });
@@ -75,7 +75,7 @@ async function start() {
                 return;
             }
             if (!port?.isOpen) return ws.send(serialStatus);
-            if (!binary || data.length !== 13) return ws.close(1008, 'Invalid waypoint');
+            if (!binary || data.length !== 12) return ws.close(1008, 'Invalid waypoint');
             port.write(data);
         });
     });

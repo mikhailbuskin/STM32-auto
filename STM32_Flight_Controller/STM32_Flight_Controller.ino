@@ -17,6 +17,7 @@
 
 #include <EEPROM.h>
 #include "DroneErrors.h"
+#include "Protocol.h"
 #include <Wire.h>                          //Include the Wire.h library so we can communicate with the gyro.
 TwoWire HWire(PB11, PB10);          //Initiate I2C port 2 at 400kHz.
 
@@ -78,7 +79,8 @@ float low_battery_warning = 10.5;          //Set the battery warning at 10.5V (d
 //uint16_t = unsigned 16 bit integer
 
 uint8_t last_channel_1, last_channel_2, last_channel_3, last_channel_4;
-uint8_t check_byte, flip32;
+uint16_t telemetry_crc;
+uint8_t flip32;
 volatile uint8_t start;
 uint8_t error_counter, error_led;
 uint8_t flight_mode, flight_mode_counter, flight_mode_led;
@@ -185,14 +187,11 @@ uint8_t home_point_recorded;
 int32_t lat_gps_home, lon_gps_home;
 
 //Software Serial data input handling
-uint8_t si_check_byte;
-//uint8_t temp_byte;
 int8_t si_rising_edge_set;
-volatile int16_t si_time_array[200];
-int8_t si_print_flag = 1;
+volatile int16_t si_time_array[122];
+volatile int8_t si_print_flag = 1;
 volatile uint8_t si_time_array_counter;
-uint8_t si_time_array_counter_2, si_received_bytes_counter;
-uint8_t si_received_bytes[30], si_level, si_byte_counter, new_waypoint_available;
+uint8_t si_received_bytes[12], new_waypoint_available;
 int32_t wp_lat_gps, wp_lon_gps;
 int32_t si_measured_time, si_measured_time_start;
 volatile uint32_t si_last_input_change, si_last_input_change_previous;

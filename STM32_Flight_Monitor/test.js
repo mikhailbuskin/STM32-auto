@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
+const crc16 = require('./public/crc');
+assert.equal(crc16(Buffer.from('123456789')), 0x29b1);
+
 const sent = [], received = [];
 let socket, checkAge, now = 0;
 const elements = {};
@@ -11,7 +14,7 @@ const title = element('connection-title'), countdown = element('countdown'), ret
 const context = vm.createContext({
   Date: { now: () => now },
   setInterval(fn) { checkAge = fn; },
-  location: {host:'localhost:6060'}, stopWaypointsProcess:null,
+  crc16, location: {host:'localhost:6060'}, stopWaypointsProcess:null,
   WebSocket: class {
     static OPEN = 1;
     constructor() { socket = this; this.readyState = 1; }
@@ -34,12 +37,25 @@ now = 5000;
 checkAge();
 assert.match(title.textContent, /No telemetry/);
 assert.equal(retry.hidden, false);
-const frame = Buffer.alloc(34);
+const frame = Buffer.alloc(35);
 frame.write('JB');
-frame[3] = frame[33] = 3;
+frame[3] = 3;
+frame.writeUInt16LE(crc16(frame.subarray(0, 33)), 33);
 const feed = data => socket.onmessage({data});
 feed(frame);
 assert.equal(title.textContent, 'Telemetry live');
+const bad = Buffer.from(frame);
+bad[5] ^= 1;
+bad[6] ^= 1; // Cancels under XOR.
+const beforeBad = received.length;
+feed(bad);
+feed(frame.subarray(0, 34));
+assert.equal(received.length, beforeBad);
+feed(Buffer.concat([frame.subarray(34), frame]));
+assert.equal(received.length, beforeBad + 2);
+const waypoint = Buffer.from(context.generateWRPacket(12, -120));
+assert.equal(waypoint.length, 12);
+assert.equal(waypoint.readUInt16LE(10), crc16(waypoint.subarray(0, 10)));
 const beforeDisconnect = sent.length;
 feed(frame.subarray(0, 20));
 serial('offline', now + 4000);
@@ -140,7 +156,7 @@ function sendErrors(extra, live) {
   const f = Buffer.from(frame);
   f[2] = extra;
   f[16] = 1 | (live << 1);
-  f[33] = f.subarray(2, 33).reduce((a, b) => a ^ b, 0);
+  f.writeUInt16LE(crc16(f.subarray(0, 33)), 33);
   feed(f);
   assert.equal(received.at(-1).heading_lock, 1);
   return element('error-list').rows.map(row => row.code);
