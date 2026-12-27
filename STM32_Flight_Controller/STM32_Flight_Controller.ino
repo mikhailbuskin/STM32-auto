@@ -79,7 +79,7 @@ float low_battery_warning = 10.5;          //Set the battery warning at 10.5V (d
 //uint16_t = unsigned 16 bit integer
 
 uint8_t last_channel_1, last_channel_2, last_channel_3, last_channel_4;
-uint16_t telemetry_crc;
+uint16_t telemetry_crc, waypoint_ack;
 uint8_t flip32;
 volatile uint8_t start;
 uint8_t error_counter, error_led;
@@ -188,10 +188,10 @@ int32_t lat_gps_home, lon_gps_home;
 
 //Software Serial data input handling
 int8_t si_rising_edge_set;
-volatile int16_t si_time_array[122];
+volatile int16_t si_time_array[waypointBits + 2];
 volatile int8_t si_print_flag = 1;
 volatile uint8_t si_time_array_counter;
-uint8_t si_received_bytes[12], new_waypoint_available;
+uint8_t si_received_bytes[waypointBytes], new_waypoint_available;
 int32_t wp_lat_gps, wp_lon_gps;
 int32_t si_measured_time, si_measured_time_start;
 volatile uint32_t si_last_input_change, si_last_input_change_previous;

@@ -11,10 +11,17 @@ function element(id) {
   return elements[id] ??= { dataset: {}, toggleAttribute() {}, replaceChildren(...rows) { this.rows = rows; } };
 }
 const title = element('connection-title'), countdown = element('countdown'), retry = element('retry');
+const timers = new Map();
+const map = { setView() { return this; }, on() {}, removeLayer() {} };
+const layer = { addTo() { return this; }, setLatLng() {} };
 const context = vm.createContext({
+  L: {
+    map: () => map, marker: () => layer, tileLayer: () => layer,
+    control: { layers: () => layer }, MSIcon: class { update() {} }
+  },
   Date: { now: () => now },
   setInterval(fn) { checkAge = fn; },
-  crc16, location: {host:'localhost:6060'}, stopWaypointsProcess:null,
+  crc16, location: {host:'localhost:6060'},
   WebSocket: class {
     static OPEN = 1;
     constructor() { socket = this; this.readyState = 1; }
@@ -23,10 +30,13 @@ const context = vm.createContext({
   },
   document: {
     createElement() { return { append(id, label) { this.code = id.textContent; this.label = label; } }; },
-    dispatchEvent(e) { received.push(e.detail); }, getElementById: element },
+    addEventListener(name, handler) { this[name] = handler; },
+    dispatchEvent(e) { received.push(e.detail); this.telemetry(e); }, getElementById: element },
   CustomEvent: class { constructor(name, options) { this.detail = options.detail; } },
-  clearTimeout() {}
+  setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+  clearTimeout(fn) { timers.delete(fn); }
 });
+vm.runInContext(fs.readFileSync(__dirname + '/public/map.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/public/connection.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/public/data.js', 'utf8'), context);
 function serial(state, retryAt = 0) {
@@ -37,10 +47,10 @@ now = 5000;
 checkAge();
 assert.match(title.textContent, /No telemetry/);
 assert.equal(retry.hidden, false);
-const frame = Buffer.alloc(35);
+const frame = Buffer.alloc(37);
 frame.write('JB');
 frame[3] = 3;
-frame.writeUInt16LE(crc16(frame.subarray(0, 33)), 33);
+frame.writeUInt16LE(crc16(frame.subarray(0, 35)), 35);
 const feed = data => socket.onmessage({data});
 feed(frame);
 assert.equal(title.textContent, 'Telemetry live');
@@ -49,13 +59,14 @@ bad[5] ^= 1;
 bad[6] ^= 1; // Cancels under XOR.
 const beforeBad = received.length;
 feed(bad);
-feed(frame.subarray(0, 34));
+feed(frame.subarray(0, 36));
 assert.equal(received.length, beforeBad);
-feed(Buffer.concat([frame.subarray(34), frame]));
+feed(Buffer.concat([frame.subarray(36), frame]));
 assert.equal(received.length, beforeBad + 2);
-const waypoint = Buffer.from(context.generateWRPacket(12, -120));
-assert.equal(waypoint.length, 12);
-assert.equal(waypoint.readUInt16LE(10), crc16(waypoint.subarray(0, 10)));
+const waypoint = Buffer.from(context.generateWRPacket(12, -120, 0x1234));
+assert.equal(waypoint.length, 14);
+assert.equal(waypoint.readUInt16LE(10), 0x1234);
+assert.equal(waypoint.readUInt16LE(12), crc16(waypoint.subarray(0, 12)));
 const beforeDisconnect = sent.length;
 feed(frame.subarray(0, 20));
 serial('offline', now + 4000);
@@ -108,6 +119,7 @@ const hub = new EventEmitter();
 hub.clients = new Set();
 const attempts = [], retries = [];
 class FakePort extends EventEmitter {
+  write(data) { this.written = data; }
   open() { attempts.push(this); this.isOpen = true; this.emit('open'); }
   close() { this.isOpen = false; this.emit('close'); }
 }
@@ -147,6 +159,8 @@ retries.shift().fn();
 assert.equal(JSON.parse(original.data).state, 'open');
 attempts[2].emit('data', frame);
 assert.equal(original.data, frame);
+original.emit('message', waypoint, true);
+assert.equal(attempts[2].written, waypoint);
 attempts[2].close();
 assert.equal(retries.length, 1);
 assert.equal(retries[0].ms, 2000);
@@ -156,7 +170,7 @@ function sendErrors(extra, live) {
   const f = Buffer.from(frame);
   f[2] = extra;
   f[16] = 1 | (live << 1);
-  f.writeUInt16LE(crc16(f.subarray(0, 33)), 33);
+  f.writeUInt16LE(crc16(f.subarray(0, 35)), 35);
   feed(f);
   assert.equal(received.at(-1).heading_lock, 1);
   return element('error-list').rows.map(row => row.code);
@@ -174,3 +188,142 @@ assert.deepEqual(sendErrors(0x80, 0), []);
 assert.equal(element('error-age').hidden, true);
 assert.equal(element('error-count').textContent, 'None reported');
 console.log('Drone error panel tests passed');
+
+function reportMode(mode, ack = sent.at(-1)?.readUInt16LE(10) || 0) {
+  const packet = Buffer.from(frame);
+  packet[3] = mode;
+  packet[9] = 2;
+  packet.writeUInt16LE(ack, 33);
+  packet.writeInt32LE(1000000, 19);
+  packet.writeUInt16LE(crc16(packet.subarray(0, 35)), 35);
+  feed(packet);
+}
+function runTimers() {
+  for (const fn of [...timers.keys()]) {
+    if (timers.delete(fn)) fn();
+  }
+}
+function beginRoute() {
+  sent.length = 0;
+  reportMode(3);
+  context.waypoints = [2, 3].map(lat => ({
+    _done: false, getLatLng: () => ({ lat, lng: 1 }), _iconObject: { update() {} }
+  }));
+  context.startWaypoints();
+}
+const destinations = () => sent.map(packet => packet.readInt32LE(2) / 1e6);
+for (const action of ['stopWaypoints', 'clearWaypoints']) {
+  beginRoute();
+  context.startWaypoints();
+  context[action]();
+  runTimers();
+  assert.deepEqual(destinations(), []);
+  assert.equal(context.waypoints.length, action === 'clearWaypoints' ? 0 : 2);
+
+  for (const confirmed of [false, true]) {
+    beginRoute();
+    runTimers();
+    if (confirmed) reportMode(9);
+    context[action]();
+    runTimers();
+    reportMode(9);
+    reportMode(3);
+    runTimers();
+    assert.deepEqual(destinations(), [2, 1]); // Only the original target and hold request.
+  }
+
+  beginRoute();
+  runTimers();
+  reportMode(9);
+  reportMode(3);
+  context[action]();
+  runTimers();
+  assert.deepEqual(destinations(), [2]);
+}
+
+beginRoute();
+serial('offline', now + 2000);
+serial('open');
+runTimers();
+assert.deepEqual(destinations(), []);
+
+beginRoute();
+runTimers();
+reportMode(9);
+context.stopWaypoints();
+serial('offline', now + 2000);
+serial('open');
+runTimers();
+assert.deepEqual(destinations(), [2]);
+
+beginRoute();
+runTimers();
+reportMode(9);
+now += 2100;
+context.clearWaypoints();
+runTimers();
+assert.deepEqual(destinations(), [2]);
+
+beginRoute();
+for (let i = 0; i < 2; ++i) {
+  runTimers();
+  reportMode(9);
+  reportMode(3);
+}
+assert.deepEqual(destinations(), [2, 3]);
+assert.equal(timers.size, 0);
+console.log('Waypoint cancellation and sequencing tests passed');
+
+const commandStatus = () => element('command-status').textContent;
+beginRoute();
+reportMode(3, 500);
+runTimers();
+assert.equal(sent[0].readUInt16LE(10), 501);
+reportMode(9, 500);
+reportMode(3, 500);
+runTimers();
+assert.deepEqual(sent[1], sent[0]);
+reportMode(3, 501);
+assert.match(commandStatus(), /#501 accepted/);
+assert.equal(timers.size, 0);
+assert.equal(context.waypoints[0]._done, false);
+reportMode(9, 501);
+reportMode(3, 501);
+runTimers();
+assert.equal(sent[2].readUInt16LE(10), 502);
+reportMode(9, 503);
+assert.match(commandStatus(), /interrupted/);
+assert.equal(timers.size, 0);
+
+beginRoute();
+for (let i = 0; i < 4; i++) {
+  reportMode(3, 503);
+  runTimers();
+}
+assert.equal(sent.length, 3);
+assert.deepEqual(sent[0], sent[2]);
+assert.match(commandStatus(), /unconfirmed/);
+assert.equal(timers.size, 0);
+reportMode(9);
+reportMode(3);
+assert.equal(context.waypoints[0]._done, false);
+
+beginRoute();
+runTimers();
+const originalID = sent[0].readUInt16LE(10);
+context.stopWaypoints();
+runTimers();
+assert.equal(sent[1].readUInt16LE(10), originalID + 1);
+reportMode(9, originalID);
+runTimers();
+assert.deepEqual(sent[1], sent[2]);
+reportMode(3);
+assert.match(commandStatus(), /Hold .* accepted/);
+assert.equal(timers.size, 0);
+
+beginRoute();
+reportMode(3, 65535);
+runTimers();
+assert.equal(sent.length, 0);
+assert.match(commandStatus(), /ID limit/);
+console.log('Waypoint acknowledgment tests passed');

@@ -4,6 +4,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void send_telemetry_data(void) {
   static uint8_t frame_faults;
+  static uint16_t frame_ack;
   telemetry_loop_counter++;                                                                 //Increment the telemetry_loop_counter variable.
   if (telemetry_loop_counter == 1)telemetry_send_byte = 'J';                                //Send a J as start signature.
   if (telemetry_loop_counter == 2)telemetry_send_byte = 'B';                                //Send a B as start signature.
@@ -11,7 +12,11 @@ void send_telemetry_data(void) {
     frame_faults = live_errors();
     telemetry_send_byte = extra_errors();
   }
-  if (telemetry_loop_counter == 4)telemetry_send_byte = flight_mode + return_to_home_step + waypoint_monitor;                       //Send the flight mode as a byte.
+  if (telemetry_loop_counter == 4) {
+    // The frame spans multiple loops. Snapshot the ID alongside the mode.
+    frame_ack = waypoint_ack;
+    telemetry_send_byte = flight_mode + return_to_home_step + waypoint_monitor;
+  }
   if (telemetry_loop_counter == 5)telemetry_send_byte = battery_voltage * 10;               //Send the battery voltage as a byte.
   if (telemetry_loop_counter == 6) {
     telemetry_buffer_byte = temperature;                                                    //Store the temperature as it can change during the next loop.
@@ -83,10 +88,12 @@ void send_telemetry_data(void) {
   if (telemetry_loop_counter == 33)telemetry_send_byte = telemetry_buffer_byte >> 8;        //Send the next 8 bytes of the adjustable setting 3.
 
 
+  if (telemetry_loop_counter == 34) telemetry_send_byte = frame_ack;
+  if (telemetry_loop_counter == 35) telemetry_send_byte = frame_ack >> 8;
   if (telemetry_loop_counter == 1) telemetry_crc = 0xffff;
-  if (telemetry_loop_counter <= 33) telemetry_crc = crcUpdate(telemetry_crc, telemetry_send_byte);
-  if (telemetry_loop_counter == 34) telemetry_send_byte = telemetry_crc;
-  if (telemetry_loop_counter == 35) telemetry_send_byte = telemetry_crc >> 8;
+  if (telemetry_loop_counter <= 35) telemetry_crc = crcUpdate(telemetry_crc, telemetry_send_byte);
+  if (telemetry_loop_counter == 36) telemetry_send_byte = telemetry_crc;
+  if (telemetry_loop_counter == 37) telemetry_send_byte = telemetry_crc >> 8;
 
   //After 125 loops the telemetry_loop_counter variable is reset. This way the telemetry data is send every half second.
   if (telemetry_loop_counter == 125) {
@@ -96,7 +103,7 @@ void send_telemetry_data(void) {
 
   //Send the telemetry_send_byte via the serial protocol via ouput PB0.
   //Send a start bit first.
-  if (telemetry_loop_counter <= 35) {
+  if (telemetry_loop_counter <= 37) {
     GPIOB->BSRR = 0b1 << 16;                                                             //Reset output PB0 to 0 to create a start bit.
     delay_micros_timer = micros() + 104;
     while (delay_micros_timer > micros());

@@ -1,4 +1,7 @@
-let stopWaypointsProcess = null;
+let route = null;
+let sequence = 0;
+let lastTelemetryAt = 0;
+let telemetryData = null;
 const map = L.map('map').setView([33.674394, -117.800962], 18);
 
 // layers
@@ -31,9 +34,10 @@ map.on('click', function(e) {
 // watch for drone coordinates updates
 let homeMarker = null;
 let droneMarker = null;
-let telemetryData = null;
 document.addEventListener('telemetry', function(event) {
     let tel = telemetryData = event.detail;
+    lastTelemetryAt = Date.now();
+    updateWaypointRoute(tel);
     if (droneMarker) {
         droneMarker.setLatLng([tel.lat, tel.lon]);
     } else {
@@ -72,50 +76,95 @@ function removeWaypoint(waypoint) {
     });
 }
 
-let isWaypointStarted = false;
+function commandStatus(message) {
+    document.getElementById('command-status').textContent = message;
+}
+
 function startWaypoints() {
-    isWaypointStarted = false;
-    // find next waypoint
-    let wp = waypoints.find(marker => marker._done == false);
-    // if no more waypoints
-    if (!wp) return;
+    if (route) return;
+    const marker = waypoints.find(wp => !wp._done);
+    if (marker) queueCommand(marker, marker.getLatLng());
+}
 
-    // send waypoint to drone
-    let latlng = wp.getLatLng();
-    function onTelemetryData(event) {
-        let data = event.detail;
+function queueCommand(marker, {lat, lng}) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        commandStatus('Invalid waypoint coordinates');
+        return;
+    }
+    const command = { marker, attempts: 0, name: marker ? 'Waypoint' : 'Hold' };
+    route = command;
+    commandStatus(command.name + ' queued');
 
-        // if 9 means started waypoint
-        if (data.flight_mode == 9) {
-            isWaypointStarted = true;
+    function send() {
+        if (route !== command) return;
+        if (!telemetryData || Date.now() - lastTelemetryAt >= 2000 ||
+            connection.socket.readyState !== WebSocket.OPEN ||
+            telemetryData.start !== 2 || ![3, 9].includes(telemetryData.flight_mode)) {
+            cancelWaypointRoute(command.name + ' unavailable. Check telemetry and GPS hold.');
+            return;
         }
-
-        // when drone is in wait mode.
-        if (isWaypointStarted && data.flight_mode == 3) {
-            wp._done = true;
-            wp._iconObject.update(null, 'done');
-            document.removeEventListener('telemetry', onTelemetryData);
-            setTimeout(startWaypoints, 0);
+        if (!command.packet) {
+            if (sequence >= 65535) {
+                cancelWaypointRoute('ID limit reached. Restart on the ground and reload the monitor.');
+                return;
+            }
+            command.id = ++sequence;
+            command.packet = generateWRPacket(lat, lng, command.id);
         }
+        if (command.attempts === 3) {
+            cancelWaypointRoute(command.name + ' #' + command.id + ' unconfirmed');
+            return;
+        }
+        connection.socket.send(command.packet);
+        command.attempts++;
+        commandStatus(command.name + ' #' + command.id + ' awaiting confirmation (' + command.attempts + '/3)');
+        command.timer = setTimeout(send, 1000);
     }
 
-    // function to stop waypoints
-    stopWaypointsProcess = function() {
-        document.removeEventListener('telemetry', onTelemetryData);
-        stopWaypointsProcess = null;
+    // Preserve the gap between packets needed by the serial decoder.
+    command.timer = setTimeout(send, marker ? 1000 : 100);
+}
+
+function updateWaypointRoute({waypointAck, flight_mode, start}) {
+    sequence = Math.max(sequence, waypointAck);
+    if (!route?.attempts) return;
+    if (start !== 2 || ![3, 9].includes(flight_mode) || waypointAck > route.id) {
+        cancelWaypointRoute('Sequence interrupted');
+        return;
     }
+    if (waypointAck !== route.id) return;
+    if (!route.accepted) {
+        clearTimeout(route.timer);
+        route.accepted = true;
+        commandStatus(route.name + ' #' + route.id + ' accepted');
+        if (!route.marker) {
+            route = null;
+            return;
+        }
+    }
+    // Acceptance alone does not mean the controller has finished the leg.
+    if (flight_mode === 9) route.started = true;
+    if (!route.started || flight_mode !== 3) return;
+    route.marker._done = true;
+    route.marker._iconObject.update(null, 'done');
+    route = null;
+    commandStatus('Sequence complete');
+    startWaypoints();
+}
 
-    // when we reached waypoint
-    document.addEventListener('telemetry', onTelemetryData);
-
-    // send waypoint to drone
-    sendTelemetryData(latlng.lat, latlng.lng);
+function cancelWaypointRoute(message = 'Connection lost. Sequence interrupted.') {
+    if (!route) return;
+    clearTimeout(route.timer);
+    route = null;
+    commandStatus(message);
 }
 
 function stopWaypoints() {
-    // send current position to drone, to stop
-    if (telemetryData && telemetryData.flight_mode != 3) {
-        sendTelemetryData(telemetryData.lat, telemetryData.lon);
+    if (route && !route.marker) return;
+    const sent = route?.attempts;
+    cancelWaypointRoute('Sequence stopped');
+    if ((sent || telemetryData?.flight_mode === 9) && telemetryData) {
+        queueCommand(null, {lat: telemetryData.lat, lng: telemetryData.lon});
     }
 }
 

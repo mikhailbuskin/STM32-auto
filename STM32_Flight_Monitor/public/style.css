@@ -110,3 +110,13 @@ body {
   #app { max-height: 20vh; max-width: calc(100vw - 110px); }
   #error-list { max-height: 16vh; }
 }
+
+#command-status:not(:empty) {
+  max-width: min(220px, 40vw);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: white;
+  color: #16293d;
+  box-shadow: 0 2px 12px #0d243833;
+  font-size: 13px;
+}

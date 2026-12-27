@@ -74,8 +74,8 @@ function receiveTelemetry(event) {
 
 const connection = monitorConnection(receiveTelemetry, () => {
   buffer = new Uint8Array();
-  clearTimeout(sendTimer);
-  stopWaypointsProcess?.();
+  cancelWaypointRoute();
+  telemetryData = null;
 });
 
 let buffer = new Uint8Array();
@@ -90,13 +90,13 @@ function* parseTelemetryData(data) {
       i++;
       continue;
     }
-    if (bytes.length - i < 35) break;
-    const frame = bytes.subarray(i, i + 35);
-    if (crc16(frame.subarray(0, 33)) !== (frame[33] | frame[34] << 8)) {
+    if (bytes.length - i < 37) break;
+    const frame = bytes.subarray(i, i + 37);
+    if (crc16(frame.subarray(0, 35)) !== (frame[35] | frame[36] << 8)) {
       i++;
       continue;
     }
-    i += 35;
+    i += 37;
     yield decodeTelemetry(frame.subarray(2));
   }
   buffer = bytes.slice(i);
@@ -159,6 +159,7 @@ function decodeTelemetry(packet) {
 
   // Return the structured telemetry data
   return {
+    waypointAck: packet[31] | (packet[32] << 8),
     errors: decodeErrors(errorByte, faults),
     flight_mode,
     battery_voltage,
@@ -184,66 +185,13 @@ function decodeTelemetry(packet) {
   };
 }
 
-let sendCounter = 0;
-let sendTimer = 0;
-function sendTelemetryData(lat, lon) {
-  // clear interval if it exists
-  sendCounter = 0;
-  clearInterval(sendTimer);
-
-  // generate packet
-  var buff = generateWRPacket(lat, lon);
-
-  // send data, we check controller recieves it
-  console.log('Send data:', lat, lon, buff);
-  function gotData(event) {
-    if (event.detail && event.detail.flight_mode == 9) {
-      console.log('Received data:', event.detail);
-      clearInterval(sendTimer);
-    }
-  };
-
-  // subscribe to telemetry
-  document.addEventListener('telemetry', gotData);
-  function trySend() {
-    if (sendCounter < 1) {
-      console.log('Try attempt:', sendCounter);
-      connection.socket.send(buff);
-      sendCounter++;
-      setTimeout(trySend, 1000);
-    } else {
-      // data sent, cleanup
-      clearInterval(sendTimer);
-      document.removeEventListener('telemetry', gotData);
-    }
-  }
-
-  // try to send every second, until sent or 10 attempts
-  sendTimer = setTimeout(trySend, 1000);
-}
-
-function generateWRPacket(lat, lon) {
-  let send_buffer = new Uint8Array(12);
-
-  send_buffer[0] = 'W'.charCodeAt(0);
-  send_buffer[1] = 'P'.charCodeAt(0);
-
-  let click_lat = Math.floor(lat * 1000000);
-  let click_lon = Math.floor(lon * 1000000);
-
-  send_buffer[5] = (click_lat >> 24) & 0xFF;
-  send_buffer[4] = (click_lat >> 16) & 0xFF;
-  send_buffer[3] = (click_lat >> 8) & 0xFF;
-  send_buffer[2] = click_lat & 0xFF;
-
-  send_buffer[9] = (click_lon >> 24) & 0xFF;
-  send_buffer[8] = (click_lon >> 16) & 0xFF;
-  send_buffer[7] = (click_lon >> 8) & 0xFF;
-  send_buffer[6] = click_lon & 0xFF;
-
-  const crc = crc16(send_buffer.subarray(0, 10));
-  send_buffer[10] = crc & 0xff;
-  send_buffer[11] = crc >> 8;
-
-  return send_buffer;
+function generateWRPacket(lat, lon, id) {
+  const bytes = new Uint8Array(14);
+  const view = new DataView(bytes.buffer);
+  bytes.set([87, 80]); // WP
+  view.setInt32(2, Math.floor(lat * 1e6), true);
+  view.setInt32(6, Math.floor(lon * 1e6), true);
+  view.setUint16(10, id, true);
+  view.setUint16(12, crc16(bytes.subarray(0, 12)), true);
+  return bytes;
 }

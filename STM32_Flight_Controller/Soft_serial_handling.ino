@@ -1,11 +1,11 @@
 void si_translate_bytes(void) {
   if (si_print_flag || millis() - si_last_input_change <= 50) return;
   si_print_flag = 1;
-  if (!si_time_array_counter || si_time_array_counter > 120) return;
+  if (!si_time_array_counter || si_time_array_counter > waypointBits) return;
 
   // Sample at bit centers relative to the first falling edge.
   uint8_t edge = 1, level = 0;
-  for (unsigned bit = 0; bit < sizeof(si_received_bytes) * 10; ++bit) {
+  for (unsigned bit = 0; bit < waypointBits; ++bit) {
     unsigned center = (2 * bit + 1) * 10000UL / 192;
     while (edge < si_time_array_counter && si_time_array[edge] <= (int)center) {
       level ^= 1;
@@ -20,15 +20,22 @@ void si_translate_bytes(void) {
     } else si_received_bytes[bit / 10] |= level << (pos - 1);
   }
   if (edge != si_time_array_counter || !validWaypoint(si_received_bytes)) return;
-  memcpy(&wp_lat_gps, si_received_bytes + 2, 4);
-  memcpy(&wp_lon_gps, si_received_bytes + 6, 4);
+  const uint16_t id = si_received_bytes[10] | (si_received_bytes[11] << 8);
+  // Keep acknowledging the accepted command without restarting it on retries.
+  if (id <= waypoint_ack || waypoint_set != 1 || !home_point_recorded ||
+      flight_mode != 3 || start != 2 || !takeoff_detected) return;
+  int32_t lat, lon;
+  memcpy(&lat, si_received_bytes + 2, 4);
+  memcpy(&lon, si_received_bytes + 6, 4);
+  if (lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000) return;
+  wp_lat_gps = lat;
+  wp_lon_gps = lon;
   new_waypoint_available = 1;
-  if (waypoint_set == 1 && home_point_recorded == 1 && flight_mode == 3) {
-    fly_to_new_waypoint = 1;
-    fly_to_new_waypoint_step = 0;
-    fly_to_waypoint_lat_factor = 0;
-    fly_to_waypoint_lon_factor = 0;
-  }
+  fly_to_new_waypoint = 1;
+  fly_to_new_waypoint_step = 0;
+  fly_to_waypoint_lat_factor = 0;
+  fly_to_waypoint_lon_factor = 0;
+  waypoint_ack = id;
 }
 
 void Serial_input_handler(void) {
@@ -52,7 +59,7 @@ void Serial_input_handler(void) {
   }
   else {
     si_time_array[si_time_array_counter] = si_measured_time;
-    if (si_time_array_counter < 121)si_time_array_counter++;
+    if (si_time_array_counter < waypointBits + 1)si_time_array_counter++;
   }
   si_last_input_change_previous = si_last_input_change;
 }
