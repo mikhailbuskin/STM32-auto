@@ -43,7 +43,7 @@ void resolve_failsafe() {
   }
   uint8_t previous = flight_mode;
   flight_mode = selector.select(requested_mode(channel_5), errors, airborne,
-                                waypoint_set == 1 && home_point_recorded);
+                                waypoint_set == 1 && home_point_recorded, millis());
   heading_lock = channel_6 > 1200 && !errors[NO_COMPASS] && !errors[NO_IMU];
   if (flight_mode != RETURN_HOME) {
     return_to_home_step = 0;
@@ -52,6 +52,9 @@ void resolve_failsafe() {
   if (flight_mode != POSITION || errors[NO_RECEIVER] || !airborne) {
     fly_to_new_waypoint = fly_to_new_waypoint_step = 0;
   }
+  // RTH may run before the next barometer PID cycle.
+  if (airborne && previous < ALTITUDE && flight_mode >= ALTITUDE)
+    pid_altitude_setpoint = actual_pressure;
   if (flight_mode < ALTITUDE && previous >= ALTITUDE) {
     pid_altitude_setpoint = pid_output_altitude = pid_i_mem_altitude = 0;
     manual_throttle = 0;

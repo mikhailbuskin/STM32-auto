@@ -10,31 +10,45 @@ inline uint8_t requested_mode(int pulse) {
   return pulse < 1950 ? POSITION : RETURN_HOME;
 }
 
-inline uint8_t available_mode(const bool *fault) {
-  if (fault[NO_IMU]) return NO_FLIGHT;
-  if (fault[NO_PRESSURE]) return LEVEL;
-  if (fault[NO_COMPASS] || fault[NO_GPS]) return ALTITUDE;
-  return RETURN_HOME;
-}
+// Drop assistance immediately. Require continuous healthy status before
+// restoring it so an intermittent sensor cannot repeatedly change modes.
+constexpr uint32_t recovery_ms = 2000;
 
-// Require a switch change to restore lost assistance. Acquiring a waypoint
-// while already in position hold is normal, so it does not lower this limit.
+struct RecoveryGate {
+  bool blocked = false, timing = false;
+  uint32_t since = 0;
+
+  bool ready(bool failed, bool airborne, uint32_t now) {
+    if (!airborne || failed) {
+      blocked = airborne && failed;
+      timing = false;
+    } else if (blocked) {
+      if (!timing) {
+        timing = true;
+        since = now;
+      }
+      if (uint32_t(now - since) >= recovery_ms) blocked = false;
+    }
+    return !failed && !blocked;
+  }
+};
+
 struct ModeSelector {
-  uint8_t previous = NO_FLIGHT, limit = RETURN_HOME;
   bool lost = false;
+  RecoveryGate altitude, navigation;
 
-  uint8_t select(uint8_t request, const bool *fault, bool airborne, bool homeReady) {
-    bool linkLost = fault[NO_RECEIVER];
-    if (!airborne || linkLost != lost || (!linkLost && previous != request))
-      limit = RETURN_HOME;
-    previous = request;
-    lost = linkLost;
-    uint8_t capability = available_mode(fault);
-    if (capability < limit) limit = capability;
-    if (linkLost) request = airborne ? RETURN_HOME : LEVEL;
-    if (request > limit) request = limit;
-    if (request == RETURN_HOME && !(airborne && homeReady)) return POSITION;
-    return request;
+  uint8_t select(uint8_t request, const bool *fault, bool airborne,
+                 bool homeReady, uint32_t now) {
+    lost = fault[NO_RECEIVER];
+    // Track both even when the other group currently limits the mode.
+    bool pressure = altitude.ready(fault[NO_PRESSURE], airborne, now);
+    bool position = navigation.ready(fault[NO_GPS] || fault[NO_COMPASS], airborne, now);
+    if (fault[NO_IMU]) return NO_FLIGHT;
+    if (lost) request = airborne ? RETURN_HOME : LEVEL;
+    if (!pressure || request == LEVEL) return LEVEL;
+    if (!position || request == ALTITUDE) return ALTITUDE;
+    if (request == RETURN_HOME && airborne && homeReady) return RETURN_HOME;
+    return POSITION;
   }
 };
 

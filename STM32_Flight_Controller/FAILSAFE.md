@@ -12,9 +12,18 @@ The existing startup checks remain mandatory.
 | All four, no home or position target yet | 3 Position hold |
 | All four, home and position target ready | 4 Return home |
 
-The pilot can always select a lower assisted mode. After a downgrade, change
-the mode switch to request assistance again. A receiver link change also
-re-evaluates available modes.
+In flight, a fault immediately limits assistance. After two continuous seconds
+of healthy status, assistance returns automatically up to the current switch
+setting. Pressure and GPS/compass recovery are timed independently. For example,
+pressure recovery can restore altitude hold while GPS is still unavailable.
+Another failure restarts the affected timer. Changing the switch or receiver
+status does not bypass these timers.
+
+With the receiver lost, recovery targets return home. Position hold acquires
+a fresh target first. Return home requires a recorded home and restarts from
+its initial step. Cancelled waypoint missions stay cancelled. When altitude
+control resumes it uses current pressure. Verify throttle transitions on the
+bench because switching from manual throttle can change thrust.
 Low battery and loop overruns remain warnings.
 
 ## Loss of control inputs

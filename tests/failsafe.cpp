@@ -12,6 +12,7 @@ uint16_t receiver_frame[6];
 bool receiver_seen, imu = true, pressure = true, compass = true;
 int channel_1, channel_2, channel_3, channel_4, channel_5, channel_6;
 int start, takeoff_detected, waypoint_set, home_point_recorded, flight_mode, heading_lock;
+int actual_pressure = 101325;
 int barometer_counter = 1, temperature_counter = 2;
 void reset_position_hold() { waypoint_set = 0; }
 int return_to_home_step, return_to_home_lat_factor, return_to_home_lon_factor;
@@ -48,7 +49,7 @@ int main() {
     for (int request = 1; request <= 4; ++request) {
       for (int home = 0; home <= 1; ++home) {
         ModeSelector selector;
-        int mode = selector.select(request, faults, true, home);
+        int mode = selector.select(request, faults, true, home, now);
         int desired = faults[NO_RECEIVER] ? 4 : request;
         if (!home && desired == 4) desired = 3;
         if ((mask & 12) && desired > 2) desired = 2;
@@ -58,6 +59,29 @@ int main() {
       }
     }
   }
+  // Restore each capability independently, including across millis rollover.
+  ModeSelector modes;
+  bool fault[ERROR_COUNT] = {};
+  auto select = [&](uint32_t t, uint8_t request = RETURN_HOME) {
+    return modes.select(request, fault, true, true, t);
+  };
+  fault[NO_GPS] = fault[NO_PRESSURE] = true;
+  assert(select(UINT32_MAX - 1001) == LEVEL);
+  fault[NO_PRESSURE] = false;
+  assert(select(UINT32_MAX - 999) == LEVEL);
+  assert(select(999) == LEVEL);
+  assert(select(1000) == ALTITUDE);
+  fault[NO_GPS] = false;
+  assert(select(1100) == ALTITUDE);
+  fault[NO_COMPASS] = true;
+  assert(select(3099) == ALTITUDE);
+  fault[NO_COMPASS] = false;
+  assert(select(3100) == ALTITUDE);
+  assert(select(5099) == ALTITUDE);
+  assert(select(5100, LEVEL) == LEVEL);
+  assert(select(5101, POSITION) == POSITION);
+  assert(select(5102) == RETURN_HOME);
+
   assert(!read_receiver());
   now = UINT32_MAX - 100;
   pulse(5000);
@@ -88,6 +112,16 @@ int main() {
   for (int i = 0; i < 26; ++i) assert(update_sensors());
   resolve_failsafe();
   assert(!errors[NO_COMPASS] && flight_mode == ALTITUDE);
+  waypoint_set = 0;
+  now += recovery_ms - 1;
+  resolve_failsafe();
+  assert(flight_mode == ALTITUDE);
+  ++now;
+  resolve_failsafe();
+  assert(flight_mode == POSITION);
+  waypoint_set = 1;
+  resolve_failsafe();
+  assert(flight_mode == RETURN_HOME && !fly_to_new_waypoint);
   errors[NO_RECEIVER] = false;
   channel_5 = 1700;
   resolve_failsafe();
@@ -97,6 +131,21 @@ int main() {
   assert(update_sensors());
   resolve_failsafe();
   assert(flight_mode == LEVEL && !pid_output_altitude);
+  pressure = true;
+  for (int i = 0; i < 26; ++i) assert(update_sensors());
+  resolve_failsafe();
+  assert(flight_mode == LEVEL);
+  now += recovery_ms;
+  resolve_failsafe();
+  assert(flight_mode == POSITION && pid_altitude_setpoint == actual_pressure);
+  errors[NO_GPS] = true;
+  resolve_failsafe();
+  assert(flight_mode == ALTITUDE);
+  errors[NO_GPS] = false;
+  resolve_failsafe();
+  now += recovery_ms;
+  resolve_failsafe();
+  assert(flight_mode == POSITION);
   for (int lost = 0; lost <= 1; ++lost) {
     errors[NO_RECEIVER] = lost;
     start = 2;
