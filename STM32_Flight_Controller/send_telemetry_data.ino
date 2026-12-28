@@ -3,20 +3,20 @@
 //The output for the serial monitor is PB0. Protocol is 1 start bit, 8 data bits, no parity, 1 stop bit.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void send_telemetry_data(void) {
-  static uint8_t frame_faults;
+  static uint8_t frame_status, frame_mode, frame_request;
   static uint16_t frame_ack;
   telemetry_loop_counter++;                                                                 //Increment the telemetry_loop_counter variable.
   if (telemetry_loop_counter == 1)telemetry_send_byte = 'J';                                //Send a J as start signature.
   if (telemetry_loop_counter == 2)telemetry_send_byte = 'B';                                //Send a B as start signature.
   if (telemetry_loop_counter == 3) {
-    frame_faults = live_errors();
+    // Snapshot the request, actual mode, status and waypoint ID together.
+    frame_status = heading_lock | (live_errors() << 1);
+    frame_mode = flight_mode + return_to_home_step + waypoint_monitor;
+    frame_request = requested_flight_mode;
+    frame_ack = waypoint_ack;
     telemetry_send_byte = extra_errors();
   }
-  if (telemetry_loop_counter == 4) {
-    // The frame spans multiple loops. Snapshot the ID alongside the mode.
-    frame_ack = waypoint_ack;
-    telemetry_send_byte = flight_mode + return_to_home_step + waypoint_monitor;
-  }
+  if (telemetry_loop_counter == 4) telemetry_send_byte = frame_mode;
   if (telemetry_loop_counter == 5)telemetry_send_byte = battery_voltage * 10;               //Send the battery voltage as a byte.
   if (telemetry_loop_counter == 6) {
     telemetry_buffer_byte = temperature;                                                    //Store the temperature as it can change during the next loop.
@@ -47,9 +47,10 @@ void send_telemetry_data(void) {
     telemetry_send_byte = telemetry_buffer_byte;                                            //Send the first 8 bytes of the compass heading variable.
   }
   if (telemetry_loop_counter == 16)telemetry_send_byte = telemetry_buffer_byte >> 8;        //Send the last 8 bytes of the compass heading variable.
-  if (telemetry_loop_counter == 17)telemetry_send_byte = heading_lock | (frame_faults << 1);                      //Send the heading_lock variable as a byte.
+  if (telemetry_loop_counter == 17)telemetry_send_byte = frame_status;                      //Send the heading_lock variable as a byte.
   if (telemetry_loop_counter == 18)telemetry_send_byte = number_used_sats;                  //Send the number_used_sats variable as a byte.
-  if (telemetry_loop_counter == 19)telemetry_send_byte = fix_type;                          //Send the fix_type variable as a byte.
+  // High nibble is the requested mode (zero if unavailable), low nibble is GPS fix type.
+  if (telemetry_loop_counter == 19) telemetry_send_byte = (frame_request << 4) | (fix_type & 0x0f);
   if (telemetry_loop_counter == 20) {
     telemetry_buffer_byte = l_lat_gps;                                                      //Store the latitude position as it can change during the next loop.
     //if(l_lat_waypoint != 0)telemetry_buffer_byte = l_lat_waypoint;                                                      //Store the latitude position as it can change during the next loop.

@@ -83,6 +83,7 @@ uint16_t telemetry_crc, waypoint_ack;
 uint8_t flip32;
 volatile uint8_t start;
 uint8_t error_counter, error_led;
+uint8_t requested_flight_mode = NO_FLIGHT;
 uint8_t flight_mode = LEVEL, flight_mode_counter, flight_mode_led;
 uint8_t takeoff_detected, manual_altitude_change;
 uint8_t telemetry_send_byte, telemetry_bit_counter, telemetry_loop_counter;

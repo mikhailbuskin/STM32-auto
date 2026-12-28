@@ -19,7 +19,7 @@ const context = vm.createContext({
     map: () => map, marker: () => layer, tileLayer: () => layer,
     control: { layers: () => layer }, MSIcon: class { update() {} }
   },
-  Date: { now: () => now },
+  Date: class extends Date { static now() { return now; } constructor() { super(now); } },
   setInterval(fn) { checkAge = fn; },
   crc16, location: {host:'localhost:6060'},
   WebSocket: class {
@@ -55,6 +55,8 @@ frame.writeUInt16LE(crc16(frame.subarray(0, 35)), 35);
 const feed = data => socket.onmessage({data});
 feed(frame);
 assert.equal(title.textContent, 'Telemetry live');
+assert.match(element('app').innerText, /Requested mode: Unavailable/);
+assert.match(element('app').innerText, /Heading lock: Off/);
 const bad = Buffer.from(frame);
 bad[5] ^= 1;
 bad[6] ^= 1; // Cancels under XOR.
@@ -176,19 +178,43 @@ function sendErrors(extra, live) {
   assert.equal(received.at(-1).heading_lock, 1);
   return element('error-list').rows.map(row => row.code);
 }
+const degraded = Buffer.from(frame);
+degraded[3] = 2;
+degraded[16] = 1 | (0x18 << 1);
+degraded[18] = 0x43;
+degraded.writeUInt16LE(crc16(degraded.subarray(0, 35)), 35);
+feed(degraded);
+assert.equal(received.at(-1).fix_type, 3);
+assert.match(element('app').innerText, /Requested mode: 4-Return home \(failsafe\)/);
+assert.match(element('app').innerText, /Actual mode: 2-Altitude hold/);
+assert.match(element('app').innerText, /Heading lock: On/);
+const history = () => element('error-history').rows;
+assert.equal(history().length, 2);
+assert.match(history()[0].code, /^\d\d:\d\d:\d\d$/);
+feed(degraded);
+assert.equal(history().length, 2);
+assert.deepEqual(sendErrors(0x80, 8), ['E04']);
+assert.match(history()[0].label, /Cleared · E08/);
+assert.equal(history().length, 3);
 assert.equal(sendErrors(0x8f, 0x7f).length, 11);
 assert.deepEqual(sendErrors(0x81, 0x30), ['E08', 'E01', 'E03']);
 assert.deepEqual(sendErrors(0x81, 0x20), ['E01', 'E03']);
 assert.deepEqual(sendErrors(1, 0x20), ['E01']);
 assert.deepEqual(sendErrors(0x90, 1), ['E09']);
 assert.match(element('error-list').rows[0].label, /Startup/);
+const eventsBeforeTimeout = history().length;
 now += 2000;
 checkAge();
 assert.equal(element('error-age').hidden, false);
+assert.equal(history().length, eventsBeforeTimeout);
 assert.deepEqual(sendErrors(0x80, 0), []);
 assert.equal(element('error-age').hidden, true);
 assert.equal(element('error-count').textContent, 'None reported');
-console.log('Drone error panel tests passed');
+assert.match(history()[0].label, /Cleared · E09/);
+for (let i = 0; i < 110; ++i) sendErrors(0x80, i % 2);
+assert.equal(history().length, 100);
+assert.match(history()[0].label, /Reported · E09/);
+console.log('Mode, heading lock, active errors and history tests passed');
 
 function reportMode(mode, ack = sent.at(-1)?.readUInt16LE(10) || 0) {
   const packet = Buffer.from(frame);

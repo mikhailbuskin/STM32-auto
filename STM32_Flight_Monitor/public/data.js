@@ -21,11 +21,36 @@ function decodeErrors(errorByte, faults) {
   }));
 }
 
+// History is local to this page. Only valid telemetry can clear a fault.
+const historyRows = [];
+let lastErrors = new Map();
+function recordChanges(errors) {
+  const current = new Map(errors.map(error => [error.code, error.label]));
+  const time = new Date().toTimeString().slice(0, 8);
+  function entry(code, label, cleared) {
+    const row = document.createElement('li');
+    row.className = cleared ? 'cleared' : 'reported';
+    const stamp = document.createElement('span');
+    stamp.textContent = time;
+    row.append(stamp, (cleared ? 'Cleared' : 'Reported') + ' · E' +
+      String(code).padStart(2, '0') + ' ' + label);
+    historyRows.unshift(row);
+  }
+  for (const [code, label] of lastErrors)
+    if (!current.has(code)) entry(code, label, true);
+  for (const [code, label] of current)
+    if (!lastErrors.has(code)) entry(code, label, false);
+  lastErrors = current;
+  if (historyRows.length > 100) historyRows.length = 100;
+  document.getElementById('error-history').replaceChildren(...historyRows);
+}
+
 let previousErrors;
 function renderErrors(errors) {
   const key = errors.map(error => error.code + error.label).join(',');
   if (previousErrors === key) return;
   previousErrors = key;
+  recordChanges(errors);
   const count = document.getElementById('error-count');
   count.textContent = errors.length ? errors.length + ' reported' : 'None reported';
   count.dataset.state = errors.length ? 'error' : 'clear';
@@ -45,17 +70,11 @@ function receiveTelemetry(event) {
     // send document event to update the UI
     document.dispatchEvent(new CustomEvent('telemetry', { detail: tel }));
 
-    // show mode
-    // battery voltage
-    // temperature
-    // roll angle
-    // pitch angle
-    // compass heading
-    // satellites count
-    // altitude
-    // ground distance
-
-    var text = `Flight mode: ${tel.flight_mode_str || tel.flight_mode}
+    const request = tel.requested_mode_str || 'Unavailable';
+    const source = tel.requested_mode && tel.receiver_lost ? ' (failsafe)' : '';
+    const text = `Requested mode: ${request}${source}
+    Actual mode: ${tel.flight_mode_str || tel.flight_mode}
+    Heading lock: ${tel.heading_lock ? 'On' : 'Off'}
     Battery voltage: ${tel.battery_voltage} V
     Temperature: ${tel.temperature} °C
     Roll angle: ${tel.roll_angle} °
@@ -143,7 +162,9 @@ function decodeTelemetry(packet) {
   const heading_lock = packet[14] & 1;
   const faults = packet[14] >> 1;
   let number_used_sats = packet[15];
-  let fix_type = packet[16];
+  const fix_type = packet[16] & 0x0f;
+  const requested_mode = packet[16] >> 4;
+  const requested_mode_str = [null, '1-Auto level', '2-Altitude hold', '3-GPS hold', '4-Return home'][requested_mode];
   let lat = (packet[17] | (packet[18] << 8) | (packet[19] << 16) | (packet[20] << 24)) / 1000000.0;
   let lon = (packet[21] | (packet[22] << 8) | (packet[23] << 16) | (packet[24] << 24)) / 1000000.0;
   let adjustable_setting_1 = (packet[25] | (packet[26] << 8)) / 100.0;
@@ -164,6 +185,9 @@ function decodeTelemetry(packet) {
     errors: decodeErrors(errorByte, faults),
     flight_mode,
     flight_mode_str,
+    requested_mode,
+    requested_mode_str,
+    receiver_lost: Boolean(faults & 0x10),
     battery_voltage,
     battery_bar_level,
     temperature,

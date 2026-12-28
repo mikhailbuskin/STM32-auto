@@ -44,6 +44,7 @@ void resolve_failsafe() {
   uint8_t previous = flight_mode;
   flight_mode = selector.select(requested_mode(channel_5), errors, airborne,
                                 waypoint_set == 1 && home_point_recorded, millis());
+  requested_flight_mode = selector.requested;
   heading_lock = channel_6 > 1200 && !errors[NO_COMPASS] && !errors[NO_IMU];
   if (flight_mode != RETURN_HOME) {
     return_to_home_step = 0;

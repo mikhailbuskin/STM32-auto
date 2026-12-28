@@ -11,7 +11,7 @@ uint32_t now, receiver_time;
 uint16_t receiver_frame[6];
 bool receiver_seen, imu = true, pressure = true, compass = true;
 int channel_1, channel_2, channel_3, channel_4, channel_5, channel_6;
-int start, takeoff_detected, waypoint_set, home_point_recorded, flight_mode, heading_lock;
+int requested_flight_mode, start, takeoff_detected, waypoint_set, home_point_recorded, flight_mode, heading_lock;
 int actual_pressure = 101325;
 int barometer_counter = 1, temperature_counter = 2;
 void reset_position_hold() { waypoint_set = 0; }
@@ -56,6 +56,7 @@ int main() {
         ModeSelector selector;
         int mode = selector.select(request, faults, true, home, now);
         int desired = faults[NO_RECEIVER] ? 4 : request;
+        assert(selector.requested == desired);
         if (!home && desired == 4) desired = 3;
         if ((mask & 12) && desired > 2) desired = 2;
         if (mask & 2) desired = 1;

@@ -120,3 +120,36 @@ body {
   box-shadow: 0 2px 12px #0d243833;
   font-size: 13px;
 }
+
+#history {
+  border-top: 1px solid #dbe3ec;
+  padding-top: 8px;
+  margin-top: 10px;
+}
+#history summary { cursor: pointer; font-weight: bold; }
+#error-history {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 15vh;
+  overflow-y: auto;
+  font-size: 12px;
+}
+#error-history:empty::after { content: "No changes recorded"; color: #506176; }
+#error-history li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+#error-history span { color: #506176; font-variant-numeric: tabular-nums; }
+#error-history .reported { color: #a42c24; }
+#error-history .cleared { color: #076348; }
+.leaflet-bottom.leaflet-left {
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+@media (max-width: 540px) {
+  .leaflet-bottom.leaflet-left { max-height: calc(100vh - 190px); }
+}

@@ -35,6 +35,7 @@ struct RecoveryGate {
 
 struct ModeSelector {
   bool lost = false;
+  uint8_t requested = NO_FLIGHT;
   RecoveryGate altitude, navigation;
 
   uint8_t select(uint8_t request, const bool *fault, bool airborne,
@@ -43,11 +44,11 @@ struct ModeSelector {
     // Track both even when the other group currently limits the mode.
     bool pressure = altitude.ready(fault[NO_PRESSURE], airborne, now);
     bool position = navigation.ready(fault[NO_GPS] || fault[NO_COMPASS], airborne, now);
+    requested = lost ? (airborne ? RETURN_HOME : LEVEL) : request;
     if (fault[NO_IMU]) return NO_FLIGHT;
-    if (lost) request = airborne ? RETURN_HOME : LEVEL;
-    if (!pressure || request == LEVEL) return LEVEL;
-    if (!position || request == ALTITUDE) return ALTITUDE;
-    if (request == RETURN_HOME && airborne && homeReady) return RETURN_HOME;
+    if (!pressure || requested == LEVEL) return LEVEL;
+    if (!position || requested == ALTITUDE) return ALTITUDE;
+    if (requested == RETURN_HOME && airborne && homeReady) return RETURN_HOME;
     return POSITION;
   }
 };
