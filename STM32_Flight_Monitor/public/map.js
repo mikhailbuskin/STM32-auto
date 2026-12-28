@@ -14,6 +14,9 @@ const baseMaps = {
 };
 var layerControl = L.control.layers(baseMaps).addTo(map);
 const searchArea = createSearchArea(map);
+const waypointPath = L.polyline([], {
+    color: '#1757b5', weight: 2, opacity: 0.4, interactive: false
+}).addTo(map);
 
 // Each click goes to either the search boundary or the waypoint list.
 var waypoints = [];
@@ -40,6 +43,8 @@ function addWaypoint(latlng) {
 }
 
 function layoutWaypoints() {
+    waypointPath.setLatLngs(waypoints.map(marker => marker.getLatLng()));
+
     // Offset only the icons. Every point in a stack keeps its exact flight coordinates.
     const stacks = new Map();
     waypoints.forEach((marker, index) => {
@@ -231,4 +236,5 @@ function clearWaypoints() {
         map.removeLayer(marker);
     });
     waypoints = [];
+    layoutWaypoints();
 }

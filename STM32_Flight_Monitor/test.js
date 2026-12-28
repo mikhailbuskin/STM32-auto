@@ -14,8 +14,10 @@ const title = element('connection-title'), countdown = element('countdown'), ret
 const timers = new Map();
 const map = { setView() { return this; }, on(name, fn) { this[name] = fn; }, removeLayer() {} };
 const layer = { addTo() { return this; }, setLatLng() {} };
+const pathLine = { ...layer, setLatLngs(points) { this.points = Array.from(points); } };
 const context = vm.createContext({
   L: {
+    polyline(points, options) { pathLine.options = options; return pathLine; },
     map: () => map, marker: () => layer, tileLayer: () => layer,
     control: { layers: () => layer }, MSIcon: class { update() {} }
   },
@@ -411,6 +413,7 @@ const draw = element('draw-area'), finish = element('finish-area'), undo = eleme
 context.waypoints = [];
 click(10, 10);
 const originalWaypoint = context.waypoints[0];
+assert.equal(pathLine.options.interactive, false);
 draw.onclick();
 assert.equal(map.doubleClickZoom.enabled(), false);
 assert.equal(undo.disabled, true);
@@ -467,6 +470,7 @@ originalWaypoint.click();
 assert.equal(context.waypoints.length, 3);
 const duplicate = context.waypoints[2];
 assert.deepEqual(duplicate.getLatLng(), originalWaypoint.getLatLng());
+assert.deepEqual(pathLine.points, [{lat: 10, lng: 10}, {lat: 20, lng: 20}, {lat: 10, lng: 10}]);
 assert.equal(duplicate.style.marginTop, '-34px');
 assert.equal(originalWaypoint.classList.stacked, true);
 assert.equal(originalWaypoint.classList['stack-base'], true);
@@ -525,6 +529,12 @@ now += 2000;
 click(35, 35);
 assert.equal(context.waypoints.at(-1).label.input.value, '');
 console.log('Waypoint altitude tests passed');
+click(40, 45);
+context.waypoints[2].contextmenu();
+assert.deepEqual(pathLine.points, [{lat: 20, lng: 20}, {lat: 20, lng: 20}, {lat: 40, lng: 45}]);
+context.clearWaypoints();
+assert.deepEqual(pathLine.points, []);
+console.log('Waypoint path tests passed');
 reportMode(3);
 beginRoute();
 reportMode(3, 65535);
