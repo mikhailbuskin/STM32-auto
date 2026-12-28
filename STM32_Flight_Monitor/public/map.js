@@ -12,17 +12,19 @@ const baseMaps = {
     'Street': street,
 };
 var layerControl = L.control.layers(baseMaps).addTo(map);
+const searchArea = createSearchArea(map);
 
-// click on map, to add marker
+// Each click goes to either the search boundary or the waypoint list.
 var waypoints = [];
 map.on('click', function(e) {
+    if (searchArea.drawing) return searchArea.addPoint(e.latlng);
     let wpNumber = waypoints.length + 1;
     let icon = new L.MSIcon(wpNumber);
     let marker = L.marker([e.latlng.lat, e.latlng.lng], {
         icon: icon
     }).addTo(map);
     marker.on('click', function() {
-        removeWaypoint(marker);
+        if (!searchArea.drawing) removeWaypoint(marker);
     });
     marker._iconObject = icon;
     marker._done = false;

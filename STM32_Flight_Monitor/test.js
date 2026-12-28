@@ -12,7 +12,7 @@ function element(id) {
 }
 const title = element('connection-title'), countdown = element('countdown'), retry = element('retry');
 const timers = new Map();
-const map = { setView() { return this; }, on() {}, removeLayer() {} };
+const map = { setView() { return this; }, on(name, fn) { this[name] = fn; }, removeLayer() {} };
 const layer = { addTo() { return this; }, setLatLng() {} };
 const context = vm.createContext({
   L: {
@@ -36,6 +36,7 @@ const context = vm.createContext({
   setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
   clearTimeout(fn) { timers.delete(fn); }
 });
+vm.runInContext(fs.readFileSync(__dirname + '/public/search-area.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/public/map.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/public/connection.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync(__dirname + '/public/data.js', 'utf8'), context);
@@ -354,3 +355,90 @@ runTimers();
 assert.equal(sent.length, 0);
 assert.match(commandStatus(), /ID limit/);
 console.log('Waypoint acknowledgment tests passed');
+
+// Use map pixels as coordinates to exercise both click modes together.
+const layers = new Set();
+function mapLayer(latlng, options) {
+  return {
+    options, getLatLng: () => latlng,
+    addTo() { layers.add(this); return this; },
+    remove() { layers.delete(this); },
+    on(name, fn) { this[name] = fn; },
+    setLatLngs(points) { this.points = points; },
+    setStyle(style) { Object.assign(this.options, style); return this; }
+  };
+}
+function pixel({lat, lng}) {
+  return { x: lng, y: lat, round() { return this; }, distanceTo(p) { return Math.hypot(p.x - lng, p.y - lat); } };
+}
+Object.assign(map, {
+  getContainer: () => element('map'), removeLayer: layer => layers.delete(layer),
+  project: pixel, getMaxZoom: () => 19, latLngToLayerPoint: pixel,
+  doubleClickZoom: {
+    active: true, enabled() { return this.active; },
+    enable() { this.active = true; }, disable() { this.active = false; }
+  }
+});
+Object.assign(context.L, {
+  polygon: mapLayer, marker: mapLayer, circleMarker: mapLayer,
+  bounds(a, b) {
+    return {
+      a, b, intersects({a: c, b: d}) {
+        return ['x', 'y'].every(k => Math.max(a[k], b[k]) >= Math.min(c[k], d[k]) &&
+                                    Math.max(c[k], d[k]) >= Math.min(a[k], b[k]));
+      }
+    };
+  }
+});
+const click = (lat, lng) => map.click({latlng: {lat, lng}});
+const draw = element('draw-area'), finish = element('finish-area'), undo = element('undo-point');
+context.waypoints = [];
+click(10, 10);
+const originalWaypoint = context.waypoints[0];
+draw.onclick();
+assert.equal(map.doubleClickZoom.enabled(), false);
+assert.equal(undo.disabled, true);
+originalWaypoint.click();
+click(0, 0);
+click(0, 40);
+click(0, 40);
+click(0, 0);
+assert.equal(finish.disabled, true);
+click(0, 80);
+assert.equal(finish.disabled, true); // Collinear vertices.
+undo.onclick();
+click(40, 0);
+assert.equal(finish.disabled, false);
+click(40, 40);
+assert.equal(finish.disabled, true); // Closing edge crosses the second edge.
+undo.onclick();
+click(2, 2); // Close near the first corner.
+assert.equal(map.doubleClickZoom.enabled(), true);
+assert.equal(context.waypoints.length, 1);
+assert.equal(context.waypoints[0], originalWaypoint);
+assert.equal(layers.size, 2);
+const area = [...layers].find(layer => layer.points);
+assert.equal(area.points.length, 3);
+assert.equal(area.options.interactive, false);
+draw.onclick();
+click(0, 0);
+context.document.keydown({key: 'Escape'});
+assert.ok(layers.has(area));
+assert.equal(layers.size, 2);
+draw.onclick();
+click(0, 0);
+click(0, 40);
+click(40, 40);
+click(40, 0);
+finish.onclick();
+assert.equal(layers.has(area), false);
+assert.equal(layers.size, 2);
+click(20, 20);
+assert.equal(context.waypoints.length, 2);
+element('clear-area').onclick();
+assert.equal(layers.size, 2);
+assert.equal(context.waypoints.length, 2);
+originalWaypoint.click();
+assert.equal(context.waypoints.length, 1);
+assert.equal(sent.length, 0);
+console.log('Search area drawing and waypoint isolation tests passed');

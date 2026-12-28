@@ -7,6 +7,37 @@ body {
   padding: 10px;
   background-color: white;
 }
+#map[data-drawing] { cursor: crosshair; }
+#map[data-drawing] .leaflet-marker-icon { pointer-events: none; }
+#search-area {
+  position: absolute;
+  z-index: 999;
+  top: 12px;
+  left: 56px;
+  padding: 5px;
+  border-radius: 12px;
+  background: white;
+  color: #16293d;
+  box-shadow: 0 2px 12px #0d243833;
+  white-space: nowrap;
+}
+#search-area button {
+  border: 0;
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: white;
+  color: inherit;
+  font: bold 13px/18px Arial, sans-serif;
+  cursor: pointer;
+}
+#draw-area svg { color: #155ed4; vertical-align: middle; margin-right: 4px; }
+#search-area #clear-area { color: #a42c24; }
+#search-area button:hover:enabled { background: #eff3f8; }
+#search-area button:disabled { opacity: 0.45; cursor: default; }
+#search-area #finish-area { background: #1757b5; color: white; }
+#search-area #finish-area:hover:enabled { background: #103f85; }
+#area-tools { text-align: center; }
+#area-hint { padding: 3px 4px 6px; font-size: 13px; line-height: 18px; }
 #connection {
   position: absolute;
   z-index: 1000;
@@ -16,7 +47,7 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  max-width: calc(100% - 130px);
+  max-width: calc(100% - 580px);
   width: max-content;
   box-sizing: border-box;
   padding: 12px 16px;
@@ -58,8 +89,17 @@ body {
 }
 #retry:hover { background: #103f85; }
 #app[data-stale] { color: #64748b; }
-@media (max-width: 540px) {
+/* Keep the status between the search controls and the expanded layer picker. */
+@media (min-width: 681px) and (max-width: 940px) {
+  #connection { left: auto; right: 110px; transform: none; max-width: calc(100% - 400px); }
+}
+@media (max-width: 680px) {
+  #search-area { left: 50%; transform: translateX(-50%); }
   #connection { top: 90px; max-width: calc(100% - 20px); gap: 8px; }
+}
+@media (max-width: 360px) {
+  #search-area button { padding-inline: 7px; }
+  #search-area:has(#clear-area:not([hidden])) svg { display: none; }
 }
 
 #drone-errors {
@@ -150,6 +190,6 @@ body {
   overflow-y: auto;
   pointer-events: auto;
 }
-@media (max-width: 540px) {
+@media (max-width: 680px) {
   .leaflet-bottom.leaflet-left { max-height: calc(100vh - 190px); }
 }
