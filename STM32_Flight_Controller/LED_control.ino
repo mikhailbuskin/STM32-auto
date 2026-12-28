@@ -13,7 +13,7 @@ void green_led(int8_t level) {
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //In this part the error LED signal is generated.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void error_signal(void) {
+bool error_signal(void) {
   const uint8_t error = priority_error(true);
   if (error >= 100) red_led(HIGH);                                                         //When the error is 100 the LED is always on.
   else if (error_timer < millis()) {                                                       //If the error_timer value is smaller that the millis() function.
@@ -29,12 +29,20 @@ void error_signal(void) {
       error_led = 0;                                                                       //Set the LED flag to indicate that the LED is off.
     }
   }
+  // Reserve the gaps between red flashes and let the last pulse finish.
+  return error != 0 || error_led;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //In this part the flight mode LED signal is generated.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void flight_mode_signal(void) {
+  if (error_signal()) {
+    if (flight_mode_led) green_led(LOW);
+    flight_mode_led = flight_mode_counter = 0;
+    flight_mode_timer = 0;
+    return;
+  }
   if (flight_mode_timer < millis()) {                                                      //If the error_timer value is smaller that the millis() function.
     flight_mode_timer = millis() + 250;                                                    //Set the next error_timer interval at 250ms.
     if (flight_mode > 0 && flight_mode_counter > flight_mode + 3) flight_mode_counter = 0; //If there is an error to report and the error_counter > error +3 reset the error.

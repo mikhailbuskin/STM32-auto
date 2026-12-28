@@ -386,7 +386,6 @@ void loop() {
   return_to_home();
   update_position_hold();
   flight_mode_signal();
-  error_signal();
 
   // Skip attitude estimation and arming until IMU readings resume.
   if (!errors[NO_IMU]) stabilized_control();
