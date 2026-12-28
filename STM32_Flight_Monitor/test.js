@@ -14,11 +14,14 @@ const title = element('connection-title'), countdown = element('countdown'), ret
 const timers = new Map();
 const map = { setView() { return this; }, on(name, fn) { this[name] = fn; }, removeLayer() {} };
 const layer = { addTo() { return this; }, setLatLng() {} };
+const symbol = { style: {}, classList: { toggle(name, enabled) { this[name] = enabled; } } };
+const droneLayer = { ...layer, getElement: () => ({ firstElementChild: symbol }) };
 const pathLine = { ...layer, setLatLngs(points) { this.points = Array.from(points); } };
 const context = vm.createContext({
   L: {
     polyline(points, options) { pathLine.options = options; return pathLine; },
-    map: () => map, marker: () => layer, tileLayer: () => layer,
+    map: () => map, divIcon: options => options, tileLayer: () => layer,
+    marker: (_, {icon}) => icon.className === 'drone-position' ? droneLayer : layer,
     control: { layers: () => layer }, MSIcon: class { update() {} }
   },
   Date: class extends Date { static now() { return now; } constructor() { super(now); } },
@@ -60,6 +63,7 @@ feed(frame);
 assert.equal(title.textContent, 'Telemetry live');
 assert.match(element('app').innerText, /Requested mode: Unavailable/);
 assert.match(element('app').innerText, /Heading lock: Off/);
+assert.equal(symbol.style.transform, 'rotate(0deg)');
 const bad = Buffer.from(frame);
 bad[5] ^= 1;
 bad[6] ^= 1; // Cancels under XOR.
@@ -224,6 +228,17 @@ assert.equal(history().length, 100);
 assert.match(history()[0].label, /Reported · E09/);
 console.log('Mode, heading lock, active errors and history tests passed');
 
+for (const [heading, faults, visible] of [[90, 0, true], [270, 4, false], [180, 1, false], [65535, 0, false], [359, 0, true]]) {
+  const packet = Buffer.from(frame);
+  packet.writeUInt16LE(heading, 14);
+  packet[16] = faults << 1;
+  packet.writeUInt16LE(crc16(packet.subarray(0, 35)), 35);
+  feed(packet);
+  assert.equal(symbol.classList['has-heading'], visible);
+  if (visible) assert.equal(symbol.style.transform, `rotate(${heading}deg)`);
+}
+console.log('Drone heading tests passed');
+
 function reportMode(mode, ack = sent.at(-1)?.readUInt16LE(10) || 0) {
   const packet = Buffer.from(frame);
   packet[3] = mode;
@@ -386,7 +401,7 @@ Object.assign(map, {
 });
 Object.assign(context.L, {
   DomEvent: { disableClickPropagation() {}, disableScrollPropagation() {} },
-  divIcon: options => options, polygon: mapLayer, marker: mapLayer, circleMarker: mapLayer,
+  polygon: mapLayer, marker: mapLayer, circleMarker: mapLayer,
   bounds(a, b) {
     return {
       a, b, intersects({a: c, b: d}) {

@@ -99,12 +99,25 @@ document.addEventListener('telemetry', function(event) {
     } else {
         // init map position
         map.setView([tel.lat, tel.lon], 18);
-        let icon = new L.MSIcon('✈️');//🚁
+        const icon = L.divIcon({
+            className: 'drone-position',
+            iconSize: [26, 26],
+            html: `<svg viewBox="0 0 26 26" width="26" height="26" fill="#d63630"
+                        stroke="white" stroke-width="2" stroke-linejoin="round">
+                     <path d="M13 2 L22 23 L13 19 L4 23 Z"/>
+                     <circle cx="13" cy="13" r="6"/>
+                   </svg>`
+        });
         droneMarker = L.marker([tel.lat, tel.lon], {
-            icon: icon,
+            icon, interactive: false, keyboard: false, zIndexOffset: 1000
         }).addTo(map);
-        icon.update(null, 'maroon');
     }
+    const heading = tel.actual_compass_heading;
+    const valid = heading >= 0 && heading < 360 && !tel.errors.some(({code}) => code === 9 || code === 11);
+    // Rotate the symbol independently of Leaflet's position transform.
+    const symbol = droneMarker.getElement().firstElementChild;
+    symbol.style.transform = `rotate(${valid ? heading : 0}deg)`;
+    symbol.classList.toggle('has-heading', valid);
 
     // home position
     if (tel.start == 2) {   
