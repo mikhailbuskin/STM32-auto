@@ -240,7 +240,7 @@ function beginRoute() {
   sent.length = 0;
   reportMode(3);
   context.waypoints = [2, 3].map(lat => ({
-    _done: false, getLatLng: () => ({ lat, lng: 1 }), _iconObject: { update() {} }
+    _done: false, getLatLng: () => ({ lat, lng: 1 }), getElement: () => ({ classList: { add() {} } })
   }));
   context.startWaypoints();
 }
@@ -360,6 +360,8 @@ const layers = new Set();
 function mapLayer(latlng, options) {
   return {
     options, getLatLng: () => Array.isArray(latlng) ? {lat: latlng[0], lng: latlng[1]} : latlng,
+    dataset: {}, style: { setProperty(name, value) { this[name] = value; } },
+    classList: { add() {}, toggle(name, enabled) { this[name] = enabled; } },
     getElement() { return this; },
     append(label) { this.label = label; },
     addTo() { layers.add(this); return this; },
@@ -382,7 +384,7 @@ Object.assign(map, {
 });
 Object.assign(context.L, {
   DomEvent: { disableClickPropagation() {}, disableScrollPropagation() {} },
-  polygon: mapLayer, marker: mapLayer, circleMarker: mapLayer,
+  divIcon: options => options, polygon: mapLayer, marker: mapLayer, circleMarker: mapLayer,
   bounds(a, b) {
     return {
       a, b, intersects({a: c, b: d}) {
@@ -413,6 +415,7 @@ draw.onclick();
 assert.equal(map.doubleClickZoom.enabled(), false);
 assert.equal(undo.disabled, true);
 originalWaypoint.click();
+originalWaypoint.contextmenu();
 click(0, 0);
 click(0, 40);
 click(0, 40);
@@ -461,6 +464,28 @@ element('clear-area').onclick();
 assert.equal(layers.size, 2);
 assert.equal(context.waypoints.length, 2);
 originalWaypoint.click();
+assert.equal(context.waypoints.length, 3);
+const duplicate = context.waypoints[2];
+assert.deepEqual(duplicate.getLatLng(), originalWaypoint.getLatLng());
+assert.equal(duplicate.style.marginTop, '-34px');
+assert.equal(originalWaypoint.classList.stacked, true);
+assert.equal(originalWaypoint.classList['stack-base'], true);
+assert.equal(duplicate.classList['stack-base'], false);
+assert.equal(originalWaypoint.style['--stack-span'], '24px');
+duplicate.click();
+const third = context.waypoints[3];
+assert.equal(third.style.marginTop, '-58px');
+assert.equal(originalWaypoint.style['--stack-span'], '48px');
+duplicate.contextmenu();
+assert.equal(originalWaypoint.style['--stack-span'], '24px');
+assert.equal(third.style.marginTop, '-34px');
+assert.equal(third.dataset.number, 3);
+originalWaypoint.contextmenu();
+assert.equal(third.classList.stacked, false);
+assert.equal(third.classList['stack-base'], false);
+assert.equal(third.style.marginTop, '-10px');
+third.contextmenu();
+assert.equal(context.waypoints[0].dataset.number, 1);
 assert.equal(context.waypoints.length, 1);
 assert.equal(sent.length, 0);
 console.log('Search area drawing and waypoint isolation tests passed');
@@ -479,9 +504,10 @@ context.startWaypoints();
 runTimers();
 assert.equal(sent.at(-1).readUInt16LE(12), 125);
 assert.equal(altitude.readOnly, true);
-second.click();
+second.contextmenu();
 assert.equal(context.waypoints.length, 1);
-click(30, 30);
+second.click();
+assert.deepEqual(context.waypoints[1].getLatLng(), second.getLatLng());
 const next = context.waypoints[1].label.input;
 assert.equal(next.valueAsNumber, 23);
 assert.equal(altitude.valueAsNumber, 12.5);

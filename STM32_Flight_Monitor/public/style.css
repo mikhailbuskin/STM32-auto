@@ -7,6 +7,41 @@ body {
   padding: 10px;
   background-color: white;
 }
+.waypoint-dot {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #1757b5;
+  color: white;
+  box-shadow: 0 0 0 2px white, 0 1px 5px #0d243877;
+  font: bold 11px/1 Arial, sans-serif;
+}
+.waypoint-dot::before { content: attr(data-number); }
+.waypoint-dot.done { background: #087859; }
+.waypoint-dot:hover { box-shadow: 0 0 0 2px white, 0 0 0 4px #1757b566; }
+/* The bottom dot marks the shared coordinates. Link it to the top dot. */
+.waypoint-dot.stack-base {
+  box-shadow: 0 0 0 2px white, 0 0 0 4px #163e78, 0 1px 6px 4px #0d243844;
+}
+.waypoint-dot.stack-base::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  right: calc(100% + 4px);
+  bottom: calc(50% - 1.5px);
+  width: 10px;
+  height: calc(var(--stack-span) + 3px);
+  box-sizing: border-box;
+  border: 3px solid #163e78;
+  border-right: 0;
+  border-radius: 7px 0 0 7px;
+  filter: drop-shadow(0 1px 0 white) drop-shadow(0 -1px 0 white) drop-shadow(-1px 0 0 white);
+}
+.waypoint-dot.stacked .waypoint-altitude {
+  left: calc(100% + 5px);
+  bottom: 0;
+  transform: none;
+}
 .waypoint-altitude {
   position: absolute;
   bottom: calc(100% + 4px);
@@ -14,18 +49,19 @@ body {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 1px;
   margin: 0;
-  padding: 2px 6px 2px 3px;
+  padding: 0 4px 0 2px;
   background: white;
   color: #506176;
   border-radius: 6px;
   box-shadow: 0 1px 5px #0d243855;
-  font: 13px/20px Arial, sans-serif;
+  font: 12px/20px Arial, sans-serif;
   cursor: text;
 }
 .waypoint-altitude input {
-  width: 55px;
+  appearance: textfield;
+  width: 36px;
   padding: 0 2px;
   border: 0;
   background: transparent;
@@ -34,6 +70,8 @@ body {
   text-align: center;
   user-select: text;
 }
+.waypoint-altitude input::-webkit-inner-spin-button,
+.waypoint-altitude input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .waypoint-altitude:focus-within { outline: 2px solid #1757b5; }
 .waypoint-altitude input:invalid { color: #b42318; outline: 2px solid #b42318; }
 #map[data-drawing] { cursor: crosshair; }

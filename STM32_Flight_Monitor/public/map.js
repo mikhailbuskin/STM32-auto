@@ -19,20 +19,46 @@ const searchArea = createSearchArea(map);
 var waypoints = [];
 map.on('click', function(e) {
     if (searchArea.drawing) return searchArea.addPoint(e.latlng);
-    let wpNumber = waypoints.length + 1;
-    let icon = new L.MSIcon(wpNumber);
-    let marker = L.marker([e.latlng.lat, e.latlng.lng], {
-        icon: icon,
-        title: 'Click to remove waypoint'
+    addWaypoint(e.latlng);
+});
+
+function addWaypoint(latlng) {
+    const marker = L.marker(latlng, {
+        icon: L.divIcon({ className: 'waypoint-dot', iconSize: [20, 20] }),
+        title: 'Click to add a waypoint here · Right-click to remove'
     }).addTo(map);
-    marker.on('click', function() {
+    marker.on('click', () => {
+        if (!searchArea.drawing) addWaypoint(marker.getLatLng());
+    });
+    marker.on('contextmenu', () => {
         if (!searchArea.drawing && route?.marker !== marker) removeWaypoint(marker);
     });
     marker.altitudeInput = addAltitudeInput(marker);
-    marker._iconObject = icon;
     marker._done = false;
     waypoints.push(marker);
-});
+    layoutWaypoints();
+}
+
+function layoutWaypoints() {
+    // Offset only the icons. Every point in a stack keeps its exact flight coordinates.
+    const stacks = new Map();
+    waypoints.forEach((marker, index) => {
+        const {lat, lng} = marker.getLatLng();
+        const key = lat + ',' + lng;
+        if (!stacks.has(key)) stacks.set(key, []);
+        stacks.get(key).push(marker.getElement());
+        marker.getElement().dataset.number = index + 1;
+    });
+    const spacing = 24;
+    for (const stack of stacks.values()) {
+        stack[0].style.setProperty('--stack-span', (stack.length - 1) * spacing + 'px');
+        stack.forEach((dot, index) => {
+            dot.style.marginTop = (-10 - index * spacing) + 'px';
+            dot.classList.toggle('stacked', stack.length > 1);
+            dot.classList.toggle('stack-base', index === 0 && stack.length > 1);
+        });
+    }
+}
 
 function addAltitudeInput(marker) {
     const label = document.createElement('label');
@@ -96,9 +122,7 @@ document.addEventListener('telemetry', function(event) {
 function removeWaypoint(waypoint) {
     map.removeLayer(waypoint);
     waypoints = waypoints.filter(marker => marker !== waypoint);
-    waypoints.forEach((marker, index) => {
-        marker._iconObject.update(index + 1);
-    });
+    layoutWaypoints();
 }
 
 function commandStatus(message) {
@@ -178,7 +202,7 @@ function updateWaypointRoute({waypointAck, flight_mode, start}) {
     if (flight_mode === 9) route.started = true;
     if (!route.started || flight_mode !== 3) return;
     route.marker._done = true;
-    route.marker._iconObject.update(null, 'done');
+    route.marker.getElement().classList.add('done');
     route = null;
     commandStatus('Sequence complete');
     startWaypoints();
