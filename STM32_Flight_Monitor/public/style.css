@@ -7,6 +7,35 @@ body {
   padding: 10px;
   background-color: white;
 }
+.waypoint-altitude {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  padding: 2px 6px 2px 3px;
+  background: white;
+  color: #506176;
+  border-radius: 6px;
+  box-shadow: 0 1px 5px #0d243855;
+  font: 13px/20px Arial, sans-serif;
+  cursor: text;
+}
+.waypoint-altitude input {
+  width: 55px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #16293d;
+  font: inherit;
+  text-align: center;
+  user-select: text;
+}
+.waypoint-altitude:focus-within { outline: 2px solid #1757b5; }
+.waypoint-altitude input:invalid { color: #b42318; outline: 2px solid #b42318; }
 #map[data-drawing] { cursor: crosshair; }
 #map[data-drawing] .leaflet-marker-icon { pointer-events: none; }
 #search-area {

@@ -4,9 +4,10 @@ let lastTelemetryAt = 0;
 let telemetryData = null;
 const map = L.map('map').setView([33.674394, -117.800962], 18);
 
-// layers
-const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19});
-const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
+// Magnify existing tiles above level 19 without requesting unsupported tile levels.
+const tileZoom = { maxNativeZoom: 19, maxZoom: 23 };
+const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', tileZoom);
+const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', tileZoom).addTo(map);
 const baseMaps = {
     'Satellite': satellite,
     'Street': street,
@@ -21,17 +22,39 @@ map.on('click', function(e) {
     let wpNumber = waypoints.length + 1;
     let icon = new L.MSIcon(wpNumber);
     let marker = L.marker([e.latlng.lat, e.latlng.lng], {
-        icon: icon
+        icon: icon,
+        title: 'Click to remove waypoint'
     }).addTo(map);
     marker.on('click', function() {
-        if (!searchArea.drawing) removeWaypoint(marker);
+        if (!searchArea.drawing && route?.marker !== marker) removeWaypoint(marker);
     });
+    marker.altitudeInput = addAltitudeInput(marker);
     marker._iconObject = icon;
     marker._done = false;
     waypoints.push(marker);
-    // change icon
-    //icon.update(null,'lightgreen');
-})
+});
+
+function addAltitudeInput(marker) {
+    const label = document.createElement('label');
+    label.className = 'waypoint-altitude';
+    label.title = 'Altitude above takeoff (1–120 m). Leave blank to hold altitude.';
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'number', min: '1', max: '120', step: '0.1', placeholder: 'Hold' });
+    input.setAttribute('aria-label', 'Waypoint altitude above takeoff in metres');
+    const current = telemetryData?.altitude_meters;
+    if (Date.now() - lastTelemetryAt < 2000 && current >= 1 && current <= 120) {
+        input.value = current;
+    }
+    label.append(input, 'm');
+    L.DomEvent.disableClickPropagation(label);
+    L.DomEvent.disableScrollPropagation(label);
+    label.onkeydown = event => {
+        event.stopPropagation();
+        if (event.key === 'Enter' && input.reportValidity()) input.blur();
+    };
+    marker.getElement().append(label);
+    return input;
+}
 
 // watch for drone coordinates updates
 let homeMarker = null;
@@ -94,6 +117,13 @@ function queueCommand(marker, {lat, lng}) {
         return;
     }
     const command = { marker, attempts: 0, name: marker ? 'Waypoint' : 'Hold' };
+    const input = marker?.altitudeInput;
+    if (input && !input.reportValidity()) {
+        commandStatus('Enter a waypoint altitude of 1–120 m or leave blank to hold.');
+        return;
+    }
+    const altitude = input?.value ? input.valueAsNumber : null;
+    if (input) input.readOnly = true;
     route = command;
     commandStatus(command.name + ' queued');
 
@@ -111,7 +141,7 @@ function queueCommand(marker, {lat, lng}) {
                 return;
             }
             command.id = ++sequence;
-            command.packet = generateWRPacket(lat, lng, command.id);
+            command.packet = generateWRPacket(lat, lng, command.id, altitude);
         }
         if (command.attempts === 3) {
             cancelWaypointRoute(command.name + ' #' + command.id + ' unconfirmed');
@@ -157,6 +187,7 @@ function updateWaypointRoute({waypointAck, flight_mode, start}) {
 function cancelWaypointRoute(message = 'Connection lost. Sequence interrupted.') {
     if (!route) return;
     clearTimeout(route.timer);
+    if (route.marker?.altitudeInput) route.marker.altitudeInput.readOnly = false;
     route = null;
     commandStatus(message);
 }

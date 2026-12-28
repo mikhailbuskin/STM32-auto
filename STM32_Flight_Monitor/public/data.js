@@ -211,13 +211,17 @@ function decodeTelemetry(packet) {
   };
 }
 
-function generateWRPacket(lat, lon, id) {
-  const bytes = new Uint8Array(14);
+function generateWRPacket(lat, lon, id, altitudeMeters = null) {
+  const decimeters = altitudeMeters === null ? 0 : altitudeMeters * 10;
+  if (altitudeMeters !== null && (!Number.isInteger(decimeters) || decimeters < 10 || decimeters > 1200))
+    throw new RangeError('Invalid waypoint altitude');
+  const bytes = new Uint8Array(16);
   const view = new DataView(bytes.buffer);
-  bytes.set([87, 80]); // WP
+  bytes.set([87, 65]); // WA
   view.setInt32(2, Math.floor(lat * 1e6), true);
   view.setInt32(6, Math.floor(lon * 1e6), true);
   view.setUint16(10, id, true);
-  view.setUint16(12, crc16(bytes.subarray(0, 12)), true);
+  view.setUint16(12, decimeters, true);
+  view.setUint16(14, crc16(bytes.subarray(0, 14)), true);
   return bytes;
 }

@@ -68,9 +68,14 @@ assert.equal(received.length, beforeBad);
 feed(Buffer.concat([frame.subarray(36), frame]));
 assert.equal(received.length, beforeBad + 2);
 const waypoint = Buffer.from(context.generateWRPacket(12, -120, 0x1234));
-assert.equal(waypoint.length, 14);
+assert.equal(waypoint.length, 16);
 assert.equal(waypoint.readUInt16LE(10), 0x1234);
-assert.equal(waypoint.readUInt16LE(12), crc16(waypoint.subarray(0, 12)));
+assert.equal(waypoint.readUInt16LE(12), 0);
+assert.equal(waypoint.readUInt16LE(14), crc16(waypoint.subarray(0, 14)));
+assert.deepEqual([...context.generateWRPacket(12, -120, 0x1234, 12.5)],
+  [87, 65, 0, 27, 183, 0, 0, 242, 216, 248, 52, 18, 125, 0, 99, 159]);
+for (const invalid of [0, -1, 120.1, NaN, 1.01])
+  assert.throws(() => context.generateWRPacket(12, -120, 1, invalid), /Invalid waypoint altitude/);
 const beforeDisconnect = sent.length;
 feed(frame.subarray(0, 20));
 serial('offline', now + 4000);
@@ -349,18 +354,14 @@ reportMode(3);
 assert.match(commandStatus(), /Hold .* accepted/);
 assert.equal(timers.size, 0);
 
-beginRoute();
-reportMode(3, 65535);
-runTimers();
-assert.equal(sent.length, 0);
-assert.match(commandStatus(), /ID limit/);
-console.log('Waypoint acknowledgment tests passed');
-
+sent.length = 0;
 // Use map pixels as coordinates to exercise both click modes together.
 const layers = new Set();
 function mapLayer(latlng, options) {
   return {
-    options, getLatLng: () => latlng,
+    options, getLatLng: () => Array.isArray(latlng) ? {lat: latlng[0], lng: latlng[1]} : latlng,
+    getElement() { return this; },
+    append(label) { this.label = label; },
     addTo() { layers.add(this); return this; },
     remove() { layers.delete(this); },
     on(name, fn) { this[name] = fn; },
@@ -380,6 +381,7 @@ Object.assign(map, {
   }
 });
 Object.assign(context.L, {
+  DomEvent: { disableClickPropagation() {}, disableScrollPropagation() {} },
   polygon: mapLayer, marker: mapLayer, circleMarker: mapLayer,
   bounds(a, b) {
     return {
@@ -390,6 +392,18 @@ Object.assign(context.L, {
     };
   }
 });
+const createElement = context.document.createElement;
+context.document.createElement = tag => {
+  if (tag === 'label') return { append(input) { this.input = input; } };
+  if (tag !== 'input') return createElement(tag);
+  return {
+    value: '', setAttribute() {},
+    get valueAsNumber() { return Number(this.value); },
+    reportValidity() {
+      return this.value === '' || (this.valueAsNumber >= Number(this.min) && this.valueAsNumber <= Number(this.max));
+    }
+  };
+};
 const click = (lat, lng) => map.click({latlng: {lat, lng}});
 const draw = element('draw-area'), finish = element('finish-area'), undo = element('undo-point');
 context.waypoints = [];
@@ -433,6 +447,14 @@ click(40, 0);
 finish.onclick();
 assert.equal(layers.has(area), false);
 assert.equal(layers.size, 2);
+function reportAltitude(metres) {
+  const packet = Buffer.from(frame);
+  packet[9] = 2;
+  packet.writeUInt16LE(1000 + metres, 10);
+  packet.writeUInt16LE(crc16(packet.subarray(0, 35)), 35);
+  feed(packet);
+}
+reportAltitude(18);
 click(20, 20);
 assert.equal(context.waypoints.length, 2);
 element('clear-area').onclick();
@@ -442,3 +464,45 @@ originalWaypoint.click();
 assert.equal(context.waypoints.length, 1);
 assert.equal(sent.length, 0);
 console.log('Search area drawing and waypoint isolation tests passed');
+
+const second = context.waypoints[0];
+const altitude = second.label.input;
+assert.equal(altitude.valueAsNumber, 18);
+reportAltitude(23);
+assert.equal(altitude.valueAsNumber, 18);
+altitude.value = '121';
+context.startWaypoints();
+runTimers();
+assert.equal(sent.length, 0);
+altitude.value = '12.5';
+context.startWaypoints();
+runTimers();
+assert.equal(sent.at(-1).readUInt16LE(12), 125);
+assert.equal(altitude.readOnly, true);
+second.click();
+assert.equal(context.waypoints.length, 1);
+click(30, 30);
+const next = context.waypoints[1].label.input;
+assert.equal(next.valueAsNumber, 23);
+assert.equal(altitude.valueAsNumber, 12.5);
+reportMode(9);
+reportMode(3);
+assert.equal(next.readOnly, true);
+runTimers();
+assert.equal(sent.at(-1).readUInt16LE(12), 230);
+context.stopWaypoints();
+assert.equal(next.readOnly, false);
+runTimers();
+assert.equal(sent.at(-1).readUInt16LE(12), 0);
+reportAltitude(20);
+now += 2000;
+click(35, 35);
+assert.equal(context.waypoints.at(-1).label.input.value, '');
+console.log('Waypoint altitude tests passed');
+reportMode(3);
+beginRoute();
+reportMode(3, 65535);
+runTimers();
+assert.equal(sent.length, 0);
+assert.match(commandStatus(), /ID limit/);
+console.log('Waypoint acknowledgment tests passed');

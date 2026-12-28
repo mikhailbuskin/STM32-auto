@@ -200,6 +200,8 @@ int32_t si_measured_time, si_measured_time_start;
 volatile uint32_t si_last_input_change, si_last_input_change_previous;
 
 //Fly waypoints
+uint16_t waypoint_altitude_dm;
+uint32_t waypoint_started_at;
 uint8_t fly_to_new_waypoint, fly_to_new_waypoint_step, waypoint_monitor;
 float fly_to_waypoint_move_factor, fly_to_waypoint_lat_factor, fly_to_waypoint_lon_factor;
 

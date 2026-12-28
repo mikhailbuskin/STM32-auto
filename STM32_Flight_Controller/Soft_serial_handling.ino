@@ -28,6 +28,8 @@ void si_translate_bytes(void) {
   memcpy(&lat, si_received_bytes + 2, 4);
   memcpy(&lon, si_received_bytes + 6, 4);
   if (lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000) return;
+  waypoint_altitude_dm = si_received_bytes[12] | (si_received_bytes[13] << 8);
+  waypoint_started_at = millis();
   wp_lat_gps = lat;
   wp_lon_gps = lon;
   new_waypoint_available = 1;
