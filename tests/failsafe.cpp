@@ -34,6 +34,11 @@ void pulse(unsigned width) {
   handler_channel_1();
 }
 
+void ppm_frame(unsigned throttle) {
+  pulse(5000);
+  for (int i = 0; i < 6; ++i) pulse(i == 2 ? throttle : 1500);
+}
+
 int main() {
   for (int mask = 0; mask < 128; ++mask) {
     bool faults[ERROR_COUNT] = {};
@@ -95,10 +100,38 @@ int main() {
   now++;
   assert(!read_receiver());
 
+  ppm_frame(1000);
+  assert(read_receiver() && channel_3 == 1000);
+  ppm_frame(949);
+  for (int i = 0; i < 10; ++i)
+    assert(read_receiver() && channel_3 == 1000);
+  ppm_frame(925);
+  assert(read_receiver());
+  ppm_frame(950);
+  assert(read_receiver() && channel_3 == 950);
+  ppm_frame(899);
+  ppm_frame(900);
+  assert(read_receiver());
+  ppm_frame(949);
+  assert(!read_receiver() && errors[NO_RECEIVER] && channel_3 == 1000);
+  ppm_frame(925);
+  assert(!read_receiver());
+  ppm_frame(950);
+  assert(read_receiver() && !errors[NO_RECEIVER]);
+  now += 299;
+  ppm_frame(925);
+  assert(read_receiver());
+  ++now;
+  assert(!read_receiver());  // Low throttle did not renew the watchdog.
+
   start = 2;
   flight_mode = POSITION;
   takeoff_detected = waypoint_set = home_point_recorded = 1;
   fly_to_new_waypoint = 1;
+  ppm_frame(1500);
+  assert(read_receiver());
+  for (int i = 0; i < 3; ++i) ppm_frame(925);
+  assert(!read_receiver() && channel_3 == 1500);
   resolve_failsafe();
   assert(flight_mode == POSITION && !fly_to_new_waypoint && !waypoint_set);
   waypoint_set = 1;

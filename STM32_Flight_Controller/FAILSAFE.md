@@ -28,8 +28,14 @@ Low battery and loop overruns remain warnings.
 
 ## Loss of control inputs
 
-- Six PPM channels in the range 900–2100 µs renew a 300 ms timeout. A receiver
-  that continues transmitting valid pulses on radio loss can mask that loss.
+- Three consecutive complete PPM frames with channel 3 below 950 µs signal
+  transmitter loss. These frames never update stick commands or renew the
+  300 ms timeout. The last valid commands remain in use until either limit
+  triggers. The next complete valid frame restores the link. Channel 3 must
+  be 950–2100 µs and the other five channels 900–2100 µs.
+- With propellers removed, verify normal low throttle stays above the threshold
+  and switching off the transmitter produces the low marker or stops frames.
+  A receiver that holds the last valid commands can still mask radio loss.
 - With no receiver in flight, center the sticks and request return home.
   The table limits that request. Without pressure, centered throttle plus
   takeoff trim cannot guarantee altitude. There is no timed automatic landing

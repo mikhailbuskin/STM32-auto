@@ -1,15 +1,31 @@
 // Publish only complete PPM frames. A sync gap alone cannot renew the link.
 void handler_channel_1(void) {
   static uint16_t pending[6], previous;
-  static uint8_t count = 6;
+  static uint8_t count = 6, lowThrottleFrames;
   uint16_t capture = TIM2->CCR1;
   uint16_t pulse = capture - previous;
   previous = capture;
-  if (pulse > 3000) count = 0;
-  else if (pulse < 900 || pulse > 2100) count = 6;
+  if (pulse > 3000) {
+    if (count < 6) lowThrottleFrames = 0;  // Incomplete frame.
+    count = 0;
+  }
   else if (count < 6) {
+    // Channel 3 may be below the normal PPM range as a radio-loss marker.
+    if ((pulse < 900 && count != 2) || pulse > 2100) {
+      lowThrottleFrames = 0;
+      count = 6;
+      return;
+    }
     pending[count++] = pulse;
     if (count == 6) {
+      // Count frames, not control loops. Never send the marker to the motors
+      // or arming logic, and never extend the normal 300 ms watchdog with it.
+      if (pending[2] < 950) {
+        if (lowThrottleFrames < 3) ++lowThrottleFrames;
+        if (lowThrottleFrames == 3) receiver_seen = false;
+        return;
+      }
+      lowThrottleFrames = 0;
       for (int i = 0; i < 6; ++i) receiver_frame[i] = pending[i];
       receiver_time = millis();
       receiver_seen = true;
