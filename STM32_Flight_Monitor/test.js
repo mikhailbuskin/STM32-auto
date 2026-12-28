@@ -47,6 +47,7 @@ now = 5000;
 checkAge();
 assert.match(title.textContent, /No telemetry/);
 assert.equal(retry.hidden, false);
+assert.match(context.decodeTelemetry(Buffer.alloc(35)).flight_mode_str, /Disarmed.*IMU/);
 const frame = Buffer.alloc(37);
 frame.write('JB');
 frame[3] = 3;

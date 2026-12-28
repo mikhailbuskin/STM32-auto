@@ -1,36 +1,10 @@
-void read_compass() {
-  HWire.beginTransmission(compass_address);                     //Start communication with the compass.
-  //HWire.write(0x03);                                            //We want to start reading at the hexadecimal location 0x03.
-  HWire.write(0x00); // Start at data output X MSB register
-  HWire.endTransmission();                                      //End the transmission with the gyro.
-
-  HWire.requestFrom(compass_address, 6);                        //Request 6 bytes from the compass.
-  if (HWire.available() == 6) {
-    // compass_y = HWire.read() << 8 | HWire.read();                 //Add the low and high byte to the compass_y variable.
-    // compass_y *= -1;                                              //Invert the direction of the axis.
-    // compass_z = HWire.read() << 8 | HWire.read();                 //Add the low and high byte to the compass_z variable.;
-    // compass_z *= -1;                                              //Invert the direction of the axis.
-    // compass_x = HWire.read() << 8 | HWire.read();                 //Add the low and high byte to the compass_x variable.;
-    // //compass_x *= -1;                                              //Invert the direction of the axis.
-		compass_x = (int)(int16_t)(HWire.read() | HWire.read() << 8);
-    //compass_x *= -1;                                              //Invert the direction of the axis.
-		compass_y = (int)(int16_t)(HWire.read() | HWire.read() << 8);
-		compass_z = (int)(int16_t)(HWire.read() | HWire.read() << 8);
-    compass_z *= -1;                                              //Invert the direction of the axis.
-  }
-  // } else {
-  //   if((counter%100) == 0){
-  //     Serial.println("Compass read error");
-  //   }
-  //   //resetCompass()
-  //   failed = 1;
-  //   return;
-  // }
-
-  // if((counter%100) == 0){
-  //   //if(failed == 1) { Serial.print("F:   "); }
-  //   Serial.print("x: " + String(compass_x) + " y: " + String(compass_y) + " z: " + String(compass_z));
-  // }
+bool read_compass() {
+  HWire.beginTransmission(compass_address);
+  HWire.write(0x00);
+  if (HWire.endTransmission() || HWire.requestFrom(compass_address, 6) != 6) return false;
+  compass_x = (int16_t)(HWire.read() | HWire.read() << 8);
+  compass_y = (int16_t)(HWire.read() | HWire.read() << 8);
+  compass_z = -(int16_t)(HWire.read() | HWire.read() << 8);
 
   //Before the compass can give accurate measurements it needs to be calibrated. At startup the compass_offset and compass_scale
   //variables are calculated. The following part will adjust the raw compas values so they can be used for the calculation of the heading.
@@ -59,6 +33,7 @@ void read_compass() {
   actual_compass_heading += declination;                                 //Add the declination to the magnetic compass heading to get the geographic north.
   if (actual_compass_heading < 0) actual_compass_heading += 360;         //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
   else if (actual_compass_heading >= 360) actual_compass_heading -= 360; //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
+  return true;
 }
 
 //At startup the registers of the compass need to be set. After that the calibration offset and scale values are calculated.

@@ -28,41 +28,35 @@ void gps_setup(void) {
 }
 
 void read_gps(void) {
-  while (gpsSerial.available() && new_line_found == 0) {                                                   //Stay in this loop as long as there is serial information from the GPS available.
-    char read_serial_byte = gpsSerial.read();                                                              //Load a new serial byte in the read_serial_byte variable.
-    // beginning of the string
-    if (read_serial_byte == '$') {                                                                       //If the new byte equals a $ character.
-      // cleanup the buffer
-      for (message_counter = 0; message_counter <= 99; message_counter ++) {                             //Clear the old data from the incomming buffer array.
-        incomming_message[message_counter] = '-';                                                        //Write a - at every position.
-      }
-      message_counter = 0;                                                                               //Reset the message_counter variable because we want to start writing at the begin of the array.
-    }
-    // keep reading
-    else if (message_counter < 99) {
-      message_counter ++;                                                   //If the received byte does not equal a $ character, increase the message_counter variable.
-    }
-    else continue;
-    // put read char to buffer
-    incomming_message[message_counter] = read_serial_byte;                                               //Write the new received byte to the new position in the incomming_message array.
-    // found end of the string, we out
-    if (read_serial_byte == '*') new_line_found = 1;                                                     //Every NMEA line end with a *. If this character is detected the new_line_found variable is set to 1.
+  // Only checksum-verified sentences may refresh the navigation watchdog.
+  static const char hex[] = "0123456789ABCDEF";
+  while (gpsSerial.available() && !new_line_found) {
+    char ch = gpsSerial.read();
+    if (ch == '$') message_counter = 0;
+    if (message_counter >= sizeof(incomming_message)) continue;
+    incomming_message[message_counter++] = ch;
+    if (message_counter < 10 || incomming_message[0] != '$' ||
+        incomming_message[message_counter - 3] != '*') continue;
+    uint8_t check = 0;
+    for (unsigned i = 1; i < message_counter - 3; ++i) check ^= incomming_message[i];
+    new_line_found = incomming_message[message_counter - 2] == hex[check >> 4] &&
+                     incomming_message[message_counter - 1] == hex[check & 15];
   }
 
   //If the software has detected a new NMEA line it will check if it's a valid line that can be used.
   if (new_line_found == 1) {                                                                             //If a new NMEA line is found.
     new_line_found = 0;                                                                                  //Reset the new_line_found variable for the next line.
-    if (incomming_message[4] == 'L' && incomming_message[5] == 'L' && incomming_message[7] == ',') {     //When there is no GPS fix or latitude/longitude information available.
-      digitalWrite(STM32_board_LED, !digitalRead(STM32_board_LED));                                      //Change the LED on the STM32 to indicate GPS reception.
-      //Set some variables to 0 if no valid information is found by the GPS module. This is needed for GPS lost when flying.
-      l_lat_gps = 0;
-      l_lon_gps = 0;
-      lat_gps_previous = 0;
-      lon_gps_previous = 0;
+    bool gga = incomming_message[3] == 'G' && incomming_message[4] == 'G' &&
+               incomming_message[5] == 'A';
+    bool valid = gga && message_counter >= 51 &&
+                 (incomming_message[44] == '1' || incomming_message[44] == '2') &&
+                 isDigit(incomming_message[46]) && isDigit(incomming_message[47]);
+    if ((gga && !valid) || (incomming_message[4] == 'L' &&
+        incomming_message[5] == 'L' && incomming_message[7] == ',')) {
       number_used_sats = 0;
+      l_lat_gps = l_lon_gps = 0;
     }
-    //If the line starts with GA and if there is a GPS fix we can scan the line for the latitude, longitude and number of satellites.
-    if (incomming_message[4] == 'G' && incomming_message[5] == 'A' && (incomming_message[44] == '1' || incomming_message[44] == '2')) {
+    if (valid) {
       lat_gps_actual = ((int)incomming_message[19] - 48) *  (long)10000000;                              //Filter the minutes for the GGA line multiplied by 10.
       lat_gps_actual += ((int)incomming_message[20] - 48) * (long)1000000;                               //Filter the minutes for the GGA line multiplied by 10.
       lat_gps_actual += ((int)incomming_message[22] - 48) * (long)100000;                                //Filter the minutes for the GGA line multiplied by 10.
@@ -99,6 +93,7 @@ void read_gps(void) {
       number_used_sats = ((int)incomming_message[46] - 48) * (long)10;                                   //Filter the number of satillites from the GGA line.
       number_used_sats += (int)incomming_message[47] - 48;                                               //Filter the number of satillites from the GGA line.
 
+      gps_watchdog_timer = millis();
       if (lat_gps_previous == 0 && lon_gps_previous == 0) {                                              //If this is the first time the GPS code is used.
         lat_gps_previous = lat_gps_actual;                                                               //Set the lat_gps_previous variable to the lat_gps_actual variable.
         lon_gps_previous = lon_gps_actual;                                                               //Set the lon_gps_previous variable to the lon_gps_actual variable.
@@ -145,11 +140,18 @@ void read_gps(void) {
     }
   }
 
+  if (uint32_t(millis() - gps_watchdog_timer) >= 1000) number_used_sats = 0;
+  errors[NO_GPS] = number_used_sats < 6;
+  if (errors[NO_GPS]) {
+    new_gps_data_counter = new_gps_data_available = 0;
+    lat_gps_previous = lon_gps_previous = 0;
+  }
+}
+
+void update_position_hold() {
   if (new_gps_data_available) {                                                                           //If there is a new set of GPS data available.
     if (number_used_sats < 8)digitalWrite(STM32_board_LED, !digitalRead(STM32_board_LED));                //Change the LED on the STM32 to indicate GPS reception.
     else digitalWrite(STM32_board_LED, LOW);                                                              //Turn the LED on the STM solid on (LED function is inverted). Check the STM32 schematic.
-    errors[NO_GPS] = false;
-    gps_watchdog_timer = millis();                                                                        //Reset the GPS watch dog tmer.
     new_gps_data_available = 0;                                                                           //Reset the new_gps_data_available variable.
 
     if (flight_mode >= 3 && waypoint_set == 0) {                                                          //If the flight mode is 3 (GPS hold) and no waypoints are set.
@@ -232,35 +234,16 @@ void read_gps(void) {
     }
   }
 
-  if (gps_watchdog_timer + 1000 < millis()) {                                                             //If the watchdog timer is exceeded the GPS signal is missing.
-    if (flight_mode >= 3 && start > 0) {                                                                  //If flight mode is set to 3 (GPS hold).
-      flight_mode = 2;                                                                                    //Set the flight mode to 2.
-      errors[NO_GPS] = true;                                                                                          //Output an error.
-    }
-  }
-
-  if (flight_mode < 3 && waypoint_set > 0) {                                                              //If the GPS hold mode is disabled and the waypoints are set.
-    gps_roll_adjust = 0;                                                                                  //Reset the gps_roll_adjust variable to disable the correction.
-    gps_pitch_adjust = 0;                                                                                 //Reset the gps_pitch_adjust variable to disable the correction.
-    if (waypoint_set == 1) {                                                                              //If the waypoints are stored
-      gps_rotating_mem_location = 0;                                                                      //Set the gps_rotating_mem_location to zero so we can empty the
-      waypoint_set = 2;                                                                                   //Set the waypoint_set variable to 2 as an indication that the buffer is not cleared.
-    }
-    gps_lon_rotating_mem[ gps_rotating_mem_location] = 0;                                                 //Reset the current gps_lon_rotating_mem location.
-    gps_lat_rotating_mem[ gps_rotating_mem_location] = 0;                                                 //Reset the current gps_lon_rotating_mem location.
-    gps_rotating_mem_location++;                                                                          //Increment the gps_rotating_mem_location variable for the next loop.
-    if (gps_rotating_mem_location == 36) {                                                                //If the gps_rotating_mem_location equals 36, all the buffer locations are cleared.
-      waypoint_set = 0;                                                                                   //Reset the waypoint_set variable to 0.
-      //Reset the variables that are used for the D-controller.
-      gps_lat_error_previous = 0;
-      gps_lon_error_previous = 0;
-      gps_lat_total_avarage = 0;
-      gps_lon_total_avarage = 0;
-      gps_rotating_mem_location = 0;
-      //Reset the waypoints.
-      l_lat_waypoint = 0;
-      l_lon_waypoint = 0;
-    }
-  }
+  if (flight_mode < POSITION && waypoint_set) reset_position_hold();
 }
 
+void reset_position_hold() {
+  gps_roll_adjust = gps_pitch_adjust = 0;
+  gps_lat_error_previous = gps_lon_error_previous = 0;
+  gps_lat_total_avarage = gps_lon_total_avarage = 0;
+  gps_rotating_mem_location = 0;
+  memset(gps_lon_rotating_mem, 0, sizeof gps_lon_rotating_mem);
+  memset(gps_lat_rotating_mem, 0, sizeof gps_lat_rotating_mem);
+  l_lat_gps_float_adjust = l_lon_gps_float_adjust = 0;
+  waypoint_set = 0;
+}

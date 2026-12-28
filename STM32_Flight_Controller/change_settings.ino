@@ -16,7 +16,7 @@ void change_settings(void) {
     send_telemetry_data();
   }
 
-  while (channel_6 >= 1900) {
+  while (read_receiver() && channel_6 >= 1900) {
     delayMicroseconds(3700);
     send_telemetry_data();
     if (channel_1 > 1550)adjustable_setting_1 += (float)(channel_1 - 1550) * 0.000001f;

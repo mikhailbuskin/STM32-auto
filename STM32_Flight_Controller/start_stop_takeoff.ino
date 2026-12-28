@@ -2,8 +2,9 @@
 //In this part the starting, stopping and take-off detection is managed.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void start_stop_takeoff(void) {
-  if (channel_3 < 1050 && channel_4 < 1050)start = 1;                              //For starting the motors: throttle low and yaw left (step 1).
-  if (start == 1 && channel_4 > 1450) {                        //When yaw stick is back in the center position start the motors (step 2).
+  if (start == 0 && channel_3 < 1050 && channel_4 < 1050)start = 1;                              //For starting the motors: throttle low and yaw left (step 1).
+  if (start == 1 && channel_3 >= 1050) start = 0;
+  if (start == 1 && channel_4 > 1450 && channel_4 < 1950) {                        //When yaw stick is back in the center position start the motors (step 2).
     errors[INVALID_HOVER] = errors[NO_TAKEOFF] = errors[TAKEOFF_RANGE] = false;
     throttle = motor_idle_speed;                                                   //Set the base throttle to the motor_idle_speed variable.
     angle_pitch = angle_pitch_acc;                                                 //Set the gyro pitch angle equal to the accelerometer pitch angle when the quadcopter is started.
@@ -11,7 +12,7 @@ void start_stop_takeoff(void) {
     ground_pressure = actual_pressure;                                             //Register the pressure at ground level for altitude calculations.
     course_lock_heading = angle_yaw;                                               //Set the current compass heading as the course lock heading.
     acc_total_vector_at_start = acc_total_vector;                                  //Register the acceleration when the quadcopter is started.
-    if(number_used_sats >= 5){
+    if (!errors[NO_GPS]){
       lat_gps_home = l_lat_gps;
       lon_gps_home = l_lon_gps;
       home_point_recorded = 1;

@@ -1,23 +1,38 @@
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//In this file the timers for reading the receiver pulses and for creating the output ESC pulses are set.
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//More information can be found in these two videos:
-//STM32 for Arduino - Connecting an RC receiver via input capture mode: https://youtu.be/JFSFbSg0l2M
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Publish only complete PPM frames. A sync gap alone cannot renew the link.
 void handler_channel_1(void) {
-  measured_time = TIM2->CCR1 - measured_time_start;
-  if (measured_time < 0)measured_time += 0xFFFF;
-  measured_time_start = TIM2->CCR1;
-  if (measured_time > 3000) {
-    channel_select_counter = 0;
-    receiver_watchdog = 0;
+  static uint16_t pending[6], previous;
+  static uint8_t count = 6;
+  uint16_t capture = TIM2->CCR1;
+  uint16_t pulse = capture - previous;
+  previous = capture;
+  if (pulse > 3000) count = 0;
+  else if (pulse < 900 || pulse > 2100) count = 6;
+  else if (count < 6) {
+    pending[count++] = pulse;
+    if (count == 6) {
+      for (int i = 0; i < 6; ++i) receiver_frame[i] = pending[i];
+      receiver_time = millis();
+      receiver_seen = true;
+    }
   }
-  else channel_select_counter++;
-    if (channel_select_counter == 1)channel_1 = measured_time;
-    if (channel_select_counter == 2)channel_2 = measured_time;
-    if (channel_select_counter == 3)channel_3 = measured_time;
-    if (channel_select_counter == 4)channel_4 = measured_time;
-    if (channel_select_counter == 5)channel_5 = measured_time;
-    if (channel_select_counter == 6)channel_6 = measured_time;
 }
 
+bool read_receiver() {
+  noInterrupts();
+  channel_1 = receiver_frame[0];
+  channel_2 = receiver_frame[1];
+  channel_3 = receiver_frame[2];
+  channel_4 = receiver_frame[3];
+  channel_5 = receiver_frame[4];
+  channel_6 = receiver_frame[5];
+  bool fresh = receiver_seen && uint32_t(millis() - receiver_time) < 300;
+  if (!fresh) receiver_seen = false;
+  interrupts();
+  errors[NO_RECEIVER] = !fresh;
+  if (!fresh) {
+    channel_1 = channel_2 = channel_4 = 1500;
+    channel_3 = takeoff_detected ? 1500 : 1000;
+    channel_5 = channel_6 = 1000;
+  }
+  return fresh;
+}

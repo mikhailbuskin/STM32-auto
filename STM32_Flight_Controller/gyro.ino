@@ -39,7 +39,7 @@ void calibrate_gyro(void) {
     //Let's take multiple gyro data samples so we can determine the average gyro offset (calibration).
     for (cal_int = 0; cal_int < 2000 ; cal_int ++) {                                  //Take 2000 readings for calibration.
       if (cal_int % 25 == 0) digitalWrite(PA7, !digitalRead(PA7));                    //Change the led status every 125 readings to indicate calibration.
-      gyro_signalen();                                                                //Read the gyro output.
+      if (!gyro_signalen()) startup_failure(1, NO_IMU);                                                                //Read the gyro output.
       gyro_roll_cal += gyro_roll;                                                     //Ad roll value to gyro_roll_cal.
       gyro_pitch_cal += gyro_pitch;                                                   //Ad pitch value to gyro_pitch_cal.
       gyro_yaw_cal += gyro_yaw;                                                       //Ad yaw value to gyro_yaw_cal.
@@ -56,11 +56,10 @@ void calibrate_gyro(void) {
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //This part reads the raw gyro and accelerometer data from the MPU-6050
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void gyro_signalen(void) {
+bool gyro_signalen(void) {
   HWire.beginTransmission(gyro_address);                       //Start communication with the gyro.
   HWire.write(0x3B);                                           //Start reading @ register 43h and auto increment with every read.
-  HWire.endTransmission();                                     //End the transmission.
-  HWire.requestFrom(gyro_address, 14);                         //Request 14 bytes from the MPU 6050.
+  if (HWire.endTransmission() || HWire.requestFrom(gyro_address, 14) != 14) return false;
   acc_y = HWire.read() << 8 | HWire.read();                    //Add the low and high byte to the acc_x variable.
   acc_x = HWire.read() << 8 | HWire.read();                    //Add the low and high byte to the acc_y variable.
   acc_z = HWire.read() << 8 | HWire.read();                    //Add the low and high byte to the acc_z variable.
@@ -80,4 +79,5 @@ void gyro_signalen(void) {
     gyro_pitch -= gyro_pitch_cal;                                //Subtact the manual gyro pitch calibration value.
     gyro_yaw -= gyro_yaw_cal;                                    //Subtact the manual gyro yaw calibration value.
   }
+  return true;
 }

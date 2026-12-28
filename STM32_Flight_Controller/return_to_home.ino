@@ -65,7 +65,7 @@ void return_to_home(void) {
     //Step - 4 Stop the motors
     /////////////////////////////////////////////////////////////////////////////////////////////////////////
     if (return_to_home_step == 4) {
-      start = 0;
+      start = takeoff_detected = 0;
       return_to_home_step = 5;
     }
 

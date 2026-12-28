@@ -16,7 +16,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////
 
 #include <EEPROM.h>
-#include "DroneErrors.h"
+#include "Failsafe.h"
 #include "Protocol.h"
 #include <Wire.h>                          //Include the Wire.h library so we can communicate with the gyro.
 TwoWire HWire(PB11, PB10);          //Initiate I2C port 2 at 400kHz.
@@ -83,10 +83,10 @@ uint16_t telemetry_crc, waypoint_ack;
 uint8_t flip32;
 volatile uint8_t start;
 uint8_t error_counter, error_led;
-uint8_t flight_mode, flight_mode_counter, flight_mode_led;
+uint8_t flight_mode = LEVEL, flight_mode_counter, flight_mode_led;
 uint8_t takeoff_detected, manual_altitude_change;
 uint8_t telemetry_send_byte, telemetry_bit_counter, telemetry_loop_counter;
-uint8_t channel_select_counter;
+
 uint8_t level_calibration_on;
 
 uint32_t telemetry_buffer_byte;
@@ -98,15 +98,17 @@ int16_t temperature, count_var;
 int16_t acc_x, acc_y, acc_z;
 int16_t gyro_pitch, gyro_roll, gyro_yaw;
 
-volatile int32_t channel_1, channel_2, channel_3, channel_4, channel_5, channel_6;
+int32_t channel_1, channel_2, channel_3, channel_4, channel_5, channel_6;
 int32_t channel_1_start, channel_1_base, pid_roll_setpoint_base;
 int32_t channel_2_start, channel_2_base, pid_pitch_setpoint_base;
 int32_t channel_3_start;
 int32_t channel_4_start;
 int32_t channel_5_start;
 int32_t channel_6_start;
-int32_t measured_time, measured_time_start;
-volatile int32_t receiver_watchdog;
+
+volatile uint16_t receiver_frame[6];
+volatile uint32_t receiver_time;
+volatile bool receiver_seen;
 int32_t acc_total_vector, acc_total_vector_at_start;
 int32_t gyro_roll_cal, gyro_pitch_cal, gyro_yaw_cal;
 int16_t acc_pitch_cal_value;
@@ -287,7 +289,7 @@ void setup() {
   calibrate_gyro();                                             //Calibrate the gyro offset.
 
   //Wait until the receiver is active.
-  while (channel_1 < 990 || channel_2 < 990 || channel_3 < 990 || channel_4 < 990)  {
+  while (!read_receiver() || channel_1 < 990 || channel_2 < 990 || channel_3 < 990 || channel_4 < 990)  {
     startup_led = 4;
     errors[NO_RECEIVER] = true;
     error_signal();
@@ -317,9 +319,8 @@ void setup() {
   for (start = 1; start <= 6; start++) {
     HWire.beginTransmission(MS5611_address);                    //Start communication with the MPU-6050.
     HWire.write(0xA0 + start * 2);                              //Send the address that we want to read.
-    HWire.endTransmission();                                    //End the transmission.
-
-    HWire.requestFrom(MS5611_address, 2);                       //Request 2 bytes from the MS5611.
+    if (HWire.endTransmission() || HWire.requestFrom(MS5611_address, 2) != 2)
+      startup_failure(3, NO_PRESSURE);
     C[start] = HWire.read() << 8 | HWire.read();                //Add the low and high byte to the C[x] calibration variable.
   }
 
@@ -328,7 +329,7 @@ void setup() {
 
   //The MS5611 needs a few readings to stabilize.
   for (start = 0; start < 100; start++) {                       //This loop runs 100 times.
-    read_barometer();                                           //Read and calculate the barometer data.
+    if (!read_barometer()) startup_failure(3, NO_PRESSURE);                                           //Read and calculate the barometer data.
     delay(4);                                                   //The main program loop also runs 250Hz (4ms per loop).
   }
   actual_pressure = 0;                                          //Reset the pressure calculations.
@@ -350,19 +351,7 @@ void setup() {
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void loop() {
   counter++;
-  if (receiver_watchdog < 750)receiver_watchdog ++;
-  errors[NO_RECEIVER] = receiver_watchdog == 750 && start == 2;
-  if (errors[NO_RECEIVER]) {
-    channel_1 = 1500;
-    channel_2 = 1500;
-    channel_3 = 1500;
-    channel_4 = 1500;
-    if (number_used_sats > 5) {
-      if (home_point_recorded == 1)channel_5 = 2000;
-      else channel_5 = 1750;
-    }
-    else channel_5 = 1500;
-  }
+  read_receiver();
   //Some functions are only accessible when the quadcopter is off.
   if (start == 0) {
     //For compass calibration move both sticks to the top right.
@@ -383,126 +372,23 @@ void loop() {
     if (channel_6 < 1900)previous_channel_6 = 0;
   }
 
-  heading_lock = 0;
-  if (channel_6 > 1200)heading_lock = 1;                                           //If channel 6 is between 1200us and 1600us the flight mode is 2
-
-  flight_mode = 1;                                                                 //In all other situations the flight mode is 1;
-  if (channel_5 >= 1200 && channel_5 < 1600)flight_mode = 2;                       //If channel 6 is between 1200us and 1600us the flight mode is 2
-  if (channel_5 >= 1600 && channel_5 < 1950)flight_mode = 3;                       //If channel 6 is between 1600us and 1900us the flight mode is 3
-  if (channel_5 >= 1950 && channel_5 < 2100) {
-    if (waypoint_set == 1 && home_point_recorded == 1 && start == 2)flight_mode = 4;
-    else flight_mode = 3;
+  if (!update_sensors()) {
+    finish_loop();
+    return;
   }
-  if (flight_mode != 4) {
-    return_to_home_step = 0;
-    return_to_home_lat_factor = 0;
-    return_to_home_lon_factor = 0;
-  }
-
-  //Run some subroutines
-  fly_waypoints();                                                                 //Jump to the fly waypoint step program.
-  return_to_home();                                                                //Jump to the return to home step program.
-  flight_mode_signal();                                                            //Show the flight_mode via the green LED.
-  error_signal();                                                                  //Show the error via the red LED.
-  gyro_signalen();                                                                 //Read the gyro and accelerometer data.
-  read_barometer();                                                                //Read and calculate the barometer data.
-  read_compass();                                                                  //Read and calculate the compass data.
-  si_translate_bytes();
-
-  if (gps_add_counter >= 0)gps_add_counter --;
-
+  if (gps_add_counter >= 0) gps_add_counter--;
   read_gps();
+  resolve_failsafe();
+  if (!errors[NO_RECEIVER]) si_translate_bytes();
+  else si_print_flag = 1;  // Discard commands captured during link loss.
+  fly_waypoints();
+  return_to_home();
+  update_position_hold();
+  flight_mode_signal();
+  error_signal();
 
-  //65.5 = 1 deg/sec (check the datasheet of the MPU-6050 for more information).
-  gyro_roll_input = (gyro_roll_input * 0.7f) + (((float)gyro_roll / 65.5f) * 0.3f);   //Gyro pid input is deg/sec.
-  gyro_pitch_input = (gyro_pitch_input * 0.7f) + (((float)gyro_pitch / 65.5f) * 0.3f);//Gyro pid input is deg/sec.
-  gyro_yaw_input = (gyro_yaw_input * 0.7f) + (((float)gyro_yaw / 65.5f) * 0.3f);      //Gyro pid input is deg/sec.
-
-
-  ////////////////////////////////////////////////////////////////////////////////////////////////////
-  //This is the added IMU code from the videos:
-  //https://youtu.be/4BoIE8YQwM8
-  //https://youtu.be/j-kE0AMEWy4
-  ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-  //Gyro angle calculations
-  //0.0000611 = 1 / (250Hz / 65.5)
-  angle_pitch += (float)gyro_pitch * 0.0000611f;                                    //Calculate the traveled pitch angle and add this to the angle_pitch variable.
-  angle_roll += (float)gyro_roll * 0.0000611f;                                      //Calculate the traveled roll angle and add this to the angle_roll variable.
-  angle_yaw += (float)gyro_yaw * 0.0000611f;                                        //Calculate the traveled yaw angle and add this to the angle_yaw variable.
-  if (angle_yaw < 0) angle_yaw += 360;                                             //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
-  else if (angle_yaw >= 360) angle_yaw -= 360;                                     //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
-
-  //0.000001066 = 0.0000611 * (3.142(PI) / 180degr) The Arduino sin function is in radians and not degrees.
-  angle_pitch -= angle_roll * sin((float)gyro_yaw * 0.000001066);                  //If the IMU has yawed transfer the roll angle to the pitch angel.
-  angle_roll += angle_pitch * sin((float)gyro_yaw * 0.000001066);                  //If the IMU has yawed transfer the pitch angle to the roll angel.
-  
-  // if((counter%100) == 0){
-  //   Serial.println("    Result: " + String(angle_yaw) + " Compass: " + String(actual_compass_heading));
-  // }
-
-  angle_yaw -= course_deviation(angle_yaw, actual_compass_heading) / 1200.0f;       //Calculate the difference between the gyro and compass heading and make a small correction.
-  if (angle_yaw < 0) angle_yaw += 360;                                             //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
-  else if (angle_yaw >= 360) angle_yaw -= 360;                                     //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
-
-  // if ((counter%2000) == 50) {
-  //   Serial.print("CALIB:");
-  //   for (int i=0; i< 6; i++) {
-  //     Serial.print(" " + (String)compass_cal_values[i]);
-  //   }
-  //   Serial.println("");
-  // }
-
-  //Accelerometer angle calculations
-  acc_total_vector = sqrtf((acc_x * acc_x) + (acc_y * acc_y) + (acc_z * acc_z));    //Calculate the total accelerometer vector.
-
-  if (abs(acc_y) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
-    angle_pitch_acc = asin((float)acc_y / acc_total_vector) * 57.296f;              //Calculate the pitch angle.
-  }
-  if (abs(acc_x) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
-    angle_roll_acc = asin((float)acc_x / acc_total_vector) * 57.296f;               //Calculate the roll angle.
-  }
-
-  angle_pitch = angle_pitch * 0.9996f + angle_pitch_acc * 0.0004f;                   //Correct the drift of the gyro pitch angle with the accelerometer pitch angle.
-  angle_roll = angle_roll * 0.9996f + angle_roll_acc * 0.0004f;                      //Correct the drift of the gyro roll angle with the accelerometer roll angle.
-
-  pitch_level_adjust = angle_pitch * 15;                                           //Calculate the pitch angle correction.
-  roll_level_adjust = angle_roll * 15;                                             //Calculate the roll angle correction.
-
-  vertical_acceleration_calculations();                                            //Calculate the vertical accelration.
-
-  channel_1_base = channel_1;                                                      //Normally channel_1 is the pid_roll_setpoint input.
-  channel_2_base = channel_2;                                                      //Normally channel_2 is the pid_pitch_setpoint input.
-  gps_man_adjust_heading = angle_yaw;                                              //
-  //When the heading_lock mode is activated the roll and pitch pid setpoints are heading dependent.
-  //At startup the heading is registerd in the variable course_lock_heading.
-  //First the course deviation is calculated between the current heading and the course_lock_heading.
-  //Based on this deviation the pitch and roll controls are calculated so the responce is the same as on startup.
-  if (heading_lock == 1) {
-    heading_lock_course_deviation = course_deviation(angle_yaw, course_lock_heading);
-    channel_1_base = 1500 + ((float)(channel_1 - 1500) * cos(heading_lock_course_deviation * 0.017453)) + ((float)(channel_2 - 1500) * cos((heading_lock_course_deviation - 90) * 0.017453));
-    channel_2_base = 1500 + ((float)(channel_2 - 1500) * cos(heading_lock_course_deviation * 0.017453)) + ((float)(channel_1 - 1500) * cos((heading_lock_course_deviation + 90) * 0.017453));
-    gps_man_adjust_heading = course_lock_heading;
-
-  }
-  if (flight_mode >= 3 && waypoint_set == 1) {
-    pid_roll_setpoint_base = 1500 + gps_roll_adjust;
-    pid_pitch_setpoint_base = 1500 + gps_pitch_adjust;
-  }
-  else {
-    pid_roll_setpoint_base = channel_1_base;
-    pid_pitch_setpoint_base = channel_2_base;
-  }
-
-  //Because we added the GPS adjust values we need to make sure that the control limits are not exceded.
-  if (pid_roll_setpoint_base > 2000)pid_roll_setpoint_base = 2000;
-  if (pid_roll_setpoint_base < 1000)pid_roll_setpoint_base = 1000;
-  if (pid_pitch_setpoint_base > 2000)pid_pitch_setpoint_base = 2000;
-  if (pid_pitch_setpoint_base < 1000)pid_pitch_setpoint_base = 1000;
-
-  calculate_pid();                                                                 //Calculate the pid outputs based on the receiver inputs.
-
-  start_stop_takeoff();                                                            //Starting, stopping and take-off detection
+  // Skip attitude estimation and arming until IMU readings resume.
+  if (!errors[NO_IMU]) stabilized_control();
 
   //The battery voltage is needed for compensation.
   //A complementary filter is used to reduce noise.
@@ -564,6 +450,10 @@ void loop() {
   TIM4->CCR4 = esc_4;                                                       //Set the throttle receiver input pulse to the ESC 4 output pulse.
   TIM4->CNT = 5000;                                                         //This will reset timer 4 and the ESC pulses are directly created.
 
+  finish_loop();
+}
+
+void finish_loop() {
   send_telemetry_data();                                                           //Send telemetry data to the ground station.
 
   //! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
@@ -580,4 +470,96 @@ void loop() {
   errors[LATE_LOOP] = late_loops_remaining != 0;
   while (micros() - loop_timer < 4000);                                            //We wait until 4000us are passed.
   loop_timer = micros();                                                           //Set the timer for the next loop.
+}
+
+void stabilized_control() {
+  gyro_roll_input = (gyro_roll_input * 0.7f) + (((float)gyro_roll / 65.5f) * 0.3f);   //Gyro pid input is deg/sec.
+  gyro_pitch_input = (gyro_pitch_input * 0.7f) + (((float)gyro_pitch / 65.5f) * 0.3f);//Gyro pid input is deg/sec.
+  gyro_yaw_input = (gyro_yaw_input * 0.7f) + (((float)gyro_yaw / 65.5f) * 0.3f);      //Gyro pid input is deg/sec.
+
+
+  ////////////////////////////////////////////////////////////////////////////////////////////////////
+  //This is the added IMU code from the videos:
+  //https://youtu.be/4BoIE8YQwM8
+  //https://youtu.be/j-kE0AMEWy4
+  ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+  //Gyro angle calculations
+  //0.0000611 = 1 / (250Hz / 65.5)
+  angle_pitch += (float)gyro_pitch * 0.0000611f;                                    //Calculate the traveled pitch angle and add this to the angle_pitch variable.
+  angle_roll += (float)gyro_roll * 0.0000611f;                                      //Calculate the traveled roll angle and add this to the angle_roll variable.
+  angle_yaw += (float)gyro_yaw * 0.0000611f;                                        //Calculate the traveled yaw angle and add this to the angle_yaw variable.
+  if (angle_yaw < 0) angle_yaw += 360;                                             //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
+  else if (angle_yaw >= 360) angle_yaw -= 360;                                     //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
+
+  //0.000001066 = 0.0000611 * (3.142(PI) / 180degr) The Arduino sin function is in radians and not degrees.
+  angle_pitch -= angle_roll * sin((float)gyro_yaw * 0.000001066);                  //If the IMU has yawed transfer the roll angle to the pitch angel.
+  angle_roll += angle_pitch * sin((float)gyro_yaw * 0.000001066);                  //If the IMU has yawed transfer the pitch angle to the roll angel.
+  
+  // if((counter%100) == 0){
+  //   Serial.println("    Result: " + String(angle_yaw) + " Compass: " + String(actual_compass_heading));
+  // }
+
+  if (!errors[NO_COMPASS]) angle_yaw -= course_deviation(angle_yaw, actual_compass_heading) / 1200.0f;       //Calculate the difference between the gyro and compass heading and make a small correction.
+  if (angle_yaw < 0) angle_yaw += 360;                                             //If the compass heading becomes smaller then 0, 360 is added to keep it in the 0 till 360 degrees range.
+  else if (angle_yaw >= 360) angle_yaw -= 360;                                     //If the compass heading becomes larger then 360, 360 is subtracted to keep it in the 0 till 360 degrees range.
+
+  // if ((counter%2000) == 50) {
+  //   Serial.print("CALIB:");
+  //   for (int i=0; i< 6; i++) {
+  //     Serial.print(" " + (String)compass_cal_values[i]);
+  //   }
+  //   Serial.println("");
+  // }
+
+  //Accelerometer angle calculations
+  acc_total_vector = sqrtf((acc_x * acc_x) + (acc_y * acc_y) + (acc_z * acc_z));    //Calculate the total accelerometer vector.
+
+  if (abs(acc_y) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
+    angle_pitch_acc = asin((float)acc_y / acc_total_vector) * 57.296f;              //Calculate the pitch angle.
+  }
+  if (abs(acc_x) < acc_total_vector) {                                             //Prevent the asin function to produce a NaN.
+    angle_roll_acc = asin((float)acc_x / acc_total_vector) * 57.296f;               //Calculate the roll angle.
+  }
+
+  angle_pitch = angle_pitch * 0.9996f + angle_pitch_acc * 0.0004f;                   //Correct the drift of the gyro pitch angle with the accelerometer pitch angle.
+  angle_roll = angle_roll * 0.9996f + angle_roll_acc * 0.0004f;                      //Correct the drift of the gyro roll angle with the accelerometer roll angle.
+
+  pitch_level_adjust = angle_pitch * 15;                                           //Calculate the pitch angle correction.
+  roll_level_adjust = angle_roll * 15;                                             //Calculate the roll angle correction.
+
+  vertical_acceleration_calculations();                                            //Calculate the vertical accelration.
+
+  channel_1_base = channel_1;                                                      //Normally channel_1 is the pid_roll_setpoint input.
+  channel_2_base = channel_2;                                                      //Normally channel_2 is the pid_pitch_setpoint input.
+  gps_man_adjust_heading = angle_yaw;                                              //
+  //When the heading_lock mode is activated the roll and pitch pid setpoints are heading dependent.
+  //At startup the heading is registerd in the variable course_lock_heading.
+  //First the course deviation is calculated between the current heading and the course_lock_heading.
+  //Based on this deviation the pitch and roll controls are calculated so the responce is the same as on startup.
+  if (heading_lock == 1) {
+    heading_lock_course_deviation = course_deviation(angle_yaw, course_lock_heading);
+    channel_1_base = 1500 + ((float)(channel_1 - 1500) * cos(heading_lock_course_deviation * 0.017453)) + ((float)(channel_2 - 1500) * cos((heading_lock_course_deviation - 90) * 0.017453));
+    channel_2_base = 1500 + ((float)(channel_2 - 1500) * cos(heading_lock_course_deviation * 0.017453)) + ((float)(channel_1 - 1500) * cos((heading_lock_course_deviation + 90) * 0.017453));
+    gps_man_adjust_heading = course_lock_heading;
+
+  }
+  if (flight_mode >= 3 && waypoint_set == 1) {
+    pid_roll_setpoint_base = 1500 + gps_roll_adjust;
+    pid_pitch_setpoint_base = 1500 + gps_pitch_adjust;
+  }
+  else {
+    pid_roll_setpoint_base = channel_1_base;
+    pid_pitch_setpoint_base = channel_2_base;
+  }
+
+  //Because we added the GPS adjust values we need to make sure that the control limits are not exceded.
+  if (pid_roll_setpoint_base > 2000)pid_roll_setpoint_base = 2000;
+  if (pid_roll_setpoint_base < 1000)pid_roll_setpoint_base = 1000;
+  if (pid_pitch_setpoint_base > 2000)pid_pitch_setpoint_base = 2000;
+  if (pid_pitch_setpoint_base < 1000)pid_pitch_setpoint_base = 1000;
+
+  calculate_pid();                                                                 //Calculate the pid outputs based on the receiver inputs.
+
+  start_stop_takeoff();                                                            //Starting, stopping and take-off detection
 }

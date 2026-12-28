@@ -55,7 +55,7 @@ function receiveTelemetry(event) {
     // altitude
     // ground distance
 
-    var text = `Flight mode: ${tel.flight_mode}
+    var text = `Flight mode: ${tel.flight_mode_str || tel.flight_mode}
     Battery voltage: ${tel.battery_voltage} V
     Temperature: ${tel.temperature} °C
     Roll angle: ${tel.roll_angle} °
@@ -108,6 +108,7 @@ function decodeTelemetry(packet) {
   const errorByte = packet[0];
   let flight_mode = packet[1];
   let flight_mode_str = "";
+  if (flight_mode == 0) flight_mode_str = "0-Disarmed (IMU unavailable)";
   if (flight_mode == 1) flight_mode_str = "1-Auto level";
   if (flight_mode == 2) flight_mode_str = "2-Altitude hold";
   if (flight_mode == 3) flight_mode_str = "3-GPS hold";
@@ -162,6 +163,7 @@ function decodeTelemetry(packet) {
     waypointAck: packet[31] | (packet[32] << 8),
     errors: decodeErrors(errorByte, faults),
     flight_mode,
+    flight_mode_str,
     battery_voltage,
     battery_bar_level,
     temperature,
