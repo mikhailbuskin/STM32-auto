@@ -10,7 +10,8 @@ import okhttp3.*
 import org.json.JSONObject
 import org.webrtc.*
 
-class VideoLink(context: Context, private val client: OkHttpClient, private val request: Request) {
+class VideoLink(context: Context, private val client: OkHttpClient, private val request: Request,
+                private val retryUpload: (Long) -> Unit) {
     init {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
     }
@@ -99,13 +100,15 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
     }
 
     private fun send(message: JSONObject) { socket?.send(message.toString()) }
-    fun report(id: Long, status: String, failed: Boolean = false) {
+    fun report(id: Long, status: String, failed: Boolean = false, stage: String = "capture") {
         GatewayService.photoStatus = status
-        send(JSONObject().put("type","capture").put("id",id).put("status",status).put("failed",failed))
+        send(JSONObject().put("type","capture").put("id",id).put("stage",stage)
+            .put("status",status).put("failed",failed))
     }
 
     private fun signal(msg: JSONObject) {
         when (msg.getString("type")) {
+            "retryUpload" -> retryUpload(msg.getLong("id"))
             "offline" -> {
                 reset()
                 GatewayService.networkStatus = "Relay online · waiting for monitor"

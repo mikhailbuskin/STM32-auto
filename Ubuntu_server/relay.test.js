@@ -31,6 +31,10 @@ test('relay pairs one camera and viewer and keeps the newest original JPEG', asy
     assert.deepEqual(ready.map(m => m.type), ['ready','ready']);
     viewer.send(JSON.stringify({type:'offer',sdp:'test'}));
     assert.equal((await next(pixel)).sdp, 'test');
+    const retry = next(pixel);
+    viewer.send(JSON.stringify({type:'retryUpload',id:-1}));
+    viewer.send(JSON.stringify({type:'retryUpload',id:9,extra:'ignored'}));
+    assert.deepEqual(await retry,{type:'retryUpload',id:9});
     assert.equal((await fetch(origin+'/latest')).status,401);
     assert.equal((await fetch(origin+'/latest',{headers})).status,404);
     const put = (id,body) => fetch(origin+'/photos/'+id,{method:'PUT',headers,body});
@@ -40,7 +44,14 @@ test('relay pairs one camera and viewer and keeps the newest original JPEG', asy
     assert.equal((await put(10,jpeg)).status,204);
     assert.deepEqual(await notice,{type:'photo',id:10});
     const older = Buffer.from([255,216,3,4,255,217]);
+    const late = next(viewer);
     assert.equal((await put(9,older)).status,204);
+    assert.deepEqual(await late,{type:'photo',id:9});
+    const exact = await fetch(origin+'/latest?id=9',{headers});
+    assert.equal(exact.headers.get('x-photo-id'),'9');
+    assert.deepEqual(Buffer.from(await exact.arrayBuffer()),older);
+    assert.equal((await fetch(origin+'/latest?id=11',{headers})).status,404);
+    assert.equal((await fetch(origin+'/latest?id=9')).status,401);
     assert.equal((await put(10,older)).status,204);
     const response = await fetch(origin+'/latest',{headers});
     assert.equal(response.headers.get('x-photo-id'),'10');

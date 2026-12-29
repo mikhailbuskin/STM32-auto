@@ -59,7 +59,11 @@ class GatewayService : Service() {
         if (active) return START_NOT_STICKY
         active = true
         running = true
-        link = VideoLink(this, client, request("/pixel").build())
+        link = VideoLink(this, client, request("/pixel").build()) { id ->
+            // The internet path can only retry a saved transfer, never trigger the camera.
+            if (active && id in 1..0xffffffffL && File(directory, "$id.pending").isFile)
+                uploads.execute { drainUploads(id) }
+        }
         rear = RearCamera(getSystemService(CameraManager::class.java), link, ::save)
         rear.open()
         serial.execute {
@@ -67,8 +71,16 @@ class GatewayService : Service() {
                 try {
                     usb.readPhotos({ active }) { id ->
                         main.post {
-                            if (active && id !in saving && !File(directory, "$id.jpg").exists() &&
-                                !File(directory, "$id.pending").exists()) rear.capture(id)
+                            if (!active || id in saving) return@post
+                            when {
+                                File(directory, "$id.jpg").exists() ->
+                                    link.report(id, "Uploaded", stage = "download")
+                                File(directory, "$id.pending").exists() -> {
+                                    link.report(id, "Saved on Pixel · uploading", stage = "upload")
+                                    uploads.execute { drainUploads(id) }
+                                }
+                                else -> rear.capture(id)
+                            }
                         }
                     }
                 } catch (e: Exception) { if (active) usbStatus = "USB · ${e.message}" }
@@ -76,7 +88,7 @@ class GatewayService : Service() {
             }
         }
         // Recover pending files on startup and retry failed transfers while running.
-        uploads.scheduleWithFixedDelay(::drainUploads, 0, 3, TimeUnit.SECONDS)
+        uploads.scheduleWithFixedDelay({ drainUploads() }, 0, 3, TimeUnit.SECONDS)
         return START_NOT_STICKY
     }
 
@@ -92,8 +104,8 @@ class GatewayService : Service() {
                 saving.remove(id)
                 if (active) {
                     if (result.isSuccess) {
-                        link.report(id, "Saved on Pixel · uploading")
-                        uploads.execute(::drainUploads)
+                        link.report(id, "Saved on Pixel · uploading", stage = "upload")
+                        uploads.execute { drainUploads(id) }
                     } else link.report(id, "Cannot save JPEG on Pixel", true)
                 }
             }
@@ -101,27 +113,31 @@ class GatewayService : Service() {
     }
 
     // Both new captures and retries use the same worker, so a file is sent only once at a time.
-    private fun drainUploads() {
-        var uploading = false
+    private fun drainUploads(only: Long? = null) {
+        val pending = if (only != null) listOf(File(directory, "$only.pending")).filter { it.isFile }
+            else directory.listFiles()?.filter { it.extension == "pending" }
+                ?.sortedByDescending { it.nameWithoutExtension.toLong() } ?: return
+        if (pending.isEmpty() || !active) return
+        main.post { if (active) link.prioritizePhotos(true) }
         try {
-            while (active) {
-                val file = directory.listFiles()?.filter { it.extension == "pending" }
-                    ?.maxByOrNull { it.nameWithoutExtension.toLong() } ?: break
-                if (!uploading) {
-                    uploading = true
-                    main.post { if (active) link.prioritizePhotos(true) }
+            // A rejected file must not permanently block other requests.
+            for (file in pending) {
+                if (!active) break
+                val id = file.nameWithoutExtension.toLong()
+                try {
+                    val body = file.asRequestBody("image/jpeg".toMediaType())
+                    val put = request("/photos/$id").put(body).build()
+                    client.newCall(put).execute().use { check(it.isSuccessful) }
+                    check(file.renameTo(File(directory, "$id.jpg")))
+                    main.post { if (active) link.report(id, "Uploaded", stage = "download") }
+                } catch (_: Exception) {
+                    main.post {
+                        if (active) link.report(id, "Upload failed · saved on Pixel", failed = true, stage = "upload")
+                    }
                 }
-                val id = file.nameWithoutExtension
-                val body = file.asRequestBody("image/jpeg".toMediaType())
-                val put = request("/photos/$id").put(body).build()
-                client.newCall(put).execute().use { check(it.isSuccessful) }
-                check(file.renameTo(File(directory, "$id.jpg")))
-                if (active) photoStatus = "Uploaded $id.jpg"
             }
-        } catch (_: Exception) {
-            if (active) photoStatus = "Saved on Pixel · upload pending"
         } finally {
-            if (uploading) main.post { if (active) link.prioritizePhotos(false) }
+            main.post { if (active) link.prioritizePhotos(false) }
         }
     }
 

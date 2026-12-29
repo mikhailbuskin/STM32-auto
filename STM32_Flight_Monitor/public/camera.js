@@ -35,26 +35,84 @@ function startCamera() {
     photo.addEventListener('load', sizeMedia);
     sizeMedia();
 
-    let request = 0, lastPhoto = 0, sentAt = 0, lastFrame = 0, lastCount = 0;
+    let lastPhoto = 0, lastFrame = 0, lastCount = 0, nextClick = 0;
     let label = 'Connecting…', retryPhoto;
-    const radio = () => byId('connection').dataset.state === 'live' &&
-        connection.socket.readyState === WebSocket.OPEN;
-    button.onclick = () => {
-        if (!radio()) return;
-        sentAt = Date.now();
-        request = Math.max(Math.floor(sentAt / 1000), request + 1, lastPhoto + 1);
-        connection.socket.send(photoPacket(request));
-        button.disabled = true;
-        status.textContent = 'Waiting for Pixel…';
+    const retry = byId('retry-photo'), older = byId('older-photos');
+    const radioError = () => {
+        if (byId('connection').dataset.state !== 'live' ||
+            connection.socket.readyState !== WebSocket.OPEN) return 'Waiting for telemetry';
+        if (telemetryData?.receiver_lost) return 'RC signal lost';
+        return '';
     };
+    let cameraSocket;
+    const jobs = new PhotoRequests({
+        radioError, receive: fetchPhoto,
+        retryUpload: id => {
+            if (cameraSocket?.readyState === WebSocket.OPEN)
+                cameraSocket.send(JSON.stringify({type:'retryUpload', id}));
+        },
+        send: id => connection.socket.send(photoPacket(id))
+    });
+    const steps = ['Send', 'Capture', 'Upload', 'Receive'];
+    let lastLine, lastList;
+    function renderProgress() {
+        const job = jobs.current;
+        const problem = radioError();
+        button.disabled = Boolean(problem) || Date.now() < nextClick;
+        button.title = problem;
+        const previous = [...jobs.jobs.values()].filter(item => item !== job && item.failed);
+        const list = previous.map(item => item.id).join();
+        if (list !== lastList) {
+            lastList = list;
+            older.hidden = !previous.length;
+            older.replaceChildren(new Option(previous.length + ' failed', ''));
+            for (const item of previous) {
+                const time = new Date(item.id * 1000).toLocaleTimeString();
+                older.add(new Option('Retry ' + time + ' · ' + item.error, item.id));
+            }
+        }
+        retry.hidden = !job?.failed;
+        retry.title = job?.stage === 'send' ? 'Resend the same request' :
+            job?.stage === 'upload' ? 'Retry the saved upload' : 'Download this photo again';
+        const stage = job?.stage;
+        const progress = {send:0, reply:0, capture:1, upload:2, download:3, done:4}[stage];
+        const reason = job?.error;
+        const attempt = job?.attempts || 0;
+        const message = problem && (!job || stage === 'done') ? problem :
+            !job ? 'Ready to capture' :
+            job.failed ? reason :
+            reason ? reason + ' · Retry ' + Math.max(1, Math.min(3, attempt - (stage === 'reply' || job.busy ? 1 : 0))) + '/3' : '';
+        const key = [message, stage, job?.failed].join();
+        if (lastLine === key) return;
+        lastLine = key;
+        status.dataset.state = job?.failed ? 'failed' : reason ? 'retry' : stage;
+        status.title = message;
+        status.textContent = message;
+        if (!message) steps.forEach((name, index) => {
+            if (index) status.append(' › ');
+            const step = document.createElement(index === progress ? 'b' : 'span');
+            if (index < progress) step.className = 'done';
+            step.textContent = index === 3 && stage === 'done' ? 'Received ✓' : name;
+            status.append(step);
+        });
+    }
+    button.onclick = () => {
+        if (radioError() || Date.now() < nextClick) return;
+        nextClick = Date.now() + 1100;
+        jobs.take(lastPhoto);
+        renderProgress();
+    };
+    retry.onclick = () => { jobs.retry(jobs.current); renderProgress(); };
+    older.onchange = () => {
+        const job = jobs.jobs.get(Number(older.value));
+        if (job) jobs.retry(job);
+        renderProgress();
+    };
+    renderProgress();
     setInterval(() => {
         const now = Date.now();
-        button.disabled = !radio() || now - sentAt < 1100;
-        if (!request && !lastPhoto) status.textContent = radio() ? 'Ready to capture' : 'Waiting for telemetry';
-        if (sentAt && now - sentAt > 30000) {
-            status.textContent = 'Delivery unconfirmed';
-            sentAt = 0;
-        }
+        jobs.tick();
+        renderProgress();
         const count = video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime;
         if (count !== lastCount && video.readyState >= 2 && !video.paused) {
             lastCount = count;
@@ -67,38 +125,48 @@ function startCamera() {
         byId('no-feed').textContent = lastFrame ? 'Video stalled' : 'Waiting for video';
     }, 300);
 
+    async function fetchPhoto(expected = 0) {
+        const path = '/latest.jpg' + (expected ? '?id=' + expected : '');
+        const response = await fetch(path, {cache:'no-store', signal:AbortSignal.timeout(32000)});
+        if (response.status === 404) return false;
+        if (!response.ok) throw Error('Photo download failed');
+        const id = Number(response.headers.get('X-Photo-Id'));
+        if (!id || (expected && id !== expected)) return false;
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+        } catch (error) {
+            URL.revokeObjectURL(url);
+            throw error;
+        }
+        jobs.complete(id);
+        if (id <= lastPhoto) {
+            URL.revokeObjectURL(url);
+            return true;
+        }
+        lastPhoto = id;
+        if (original.hasAttribute('href')) URL.revokeObjectURL(original.href);
+        original.href = download.href = url;
+        original.download = download.download = 'drone-' + id + '.jpg';
+        byId('photo-info').textContent = blob.size < 1e6
+            ? Math.ceil(blob.size / 1000) + ' KB' : (blob.size / 1e6).toFixed(1) + ' MB';
+        photo.src = url;
+        photo.hidden = false;
+        byId('no-photo').hidden = true;
+        return true;
+    }
+
     async function latest() {
         clearTimeout(retryPhoto);
-        try {
-            const response = await fetch('/latest.jpg', {cache:'no-store'});
-            if (response.status === 404) return;
-            if (!response.ok) throw Error();
-            const id = Number(response.headers.get('X-Photo-Id'));
-            const blob = await response.blob();
-            if (!id || id <= lastPhoto) return;
-            lastPhoto = id;
-            if (original.hasAttribute('href')) URL.revokeObjectURL(original.href);
-            original.href = URL.createObjectURL(blob);
-            original.download = 'drone-' + id + '.jpg';
-            download.href = original.href;
-            download.download = original.download;
-            download.hidden = false;
-            byId('photo-info').textContent = blob.size < 1e6
-                ? Math.ceil(blob.size / 1000) + ' KB' : (blob.size / 1e6).toFixed(1) + ' MB';
-            photo.src = original.href;
-            photo.hidden = false;
-            byId('no-photo').hidden = true;
-            if (id >= request) {
-                sentAt = 0;
-                status.textContent = 'Photo received';
-            }
-        } catch {
-            retryPhoto = setTimeout(latest, 5000);
-        }
+        try { await fetchPhoto(); }
+        catch { retryPhoto = setTimeout(latest, 5000); }
     }
 
     function connect() {
-        const socket = new WebSocket('ws://' + location.host + '/camera');
+        const socket = cameraSocket = new WebSocket('ws://' + location.host + '/camera');
         let pc, pending = [], watchdog, session = 0;
         function reset() {
             session++;
@@ -113,10 +181,15 @@ function startCamera() {
         socket.onmessage = async event => {
             const msg = JSON.parse(event.data);
             try {
-                if (msg.type === 'connected' || msg.type === 'photo') return latest();
-                if (msg.type === 'capture' && msg.id === request && request > lastPhoto) {
-                    status.textContent = msg.status;
-                    if (msg.failed) sentAt = 0;
+                if (msg.type === 'connected') return latest();
+                if (msg.type === 'photo') {
+                    if (!jobs.available(msg.id) && msg.id > lastPhoto) return latest();
+                    return;
+                }
+                if (msg.type === 'capture') {
+                    jobs.capture(msg);
+                    renderProgress();
+                    return;
                 }
                 if (msg.type === 'offline') {
                     reset();

@@ -42,7 +42,11 @@ function cameraBridge(app, server, verifyClient) {
     app.get('/latest.jpg', async (req,res) => {
         if (!url || !token) return res.sendStatus(503);
         try {
-            const response = await fetch(url+'/latest', {headers, signal:AbortSignal.timeout(30000)});
+            const id = req.query.id;
+            if (id !== undefined && (typeof id !== 'string' || !/^[1-9]\d{0,9}$/.test(id)))
+                return res.sendStatus(400);
+            const response = await fetch(url+'/latest'+(id ? '?id='+id : ''),
+                {headers, signal:AbortSignal.timeout(30000)});
             if (!response.ok) return res.sendStatus(response.status);
             res.set('Cache-Control','no-store').set('X-Photo-Id', response.headers.get('x-photo-id'))
                 .type('image/jpeg').send(Buffer.from(await response.arrayBuffer()));

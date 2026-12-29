@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "relay": "npm --prefix ../Ubuntu_server start",
-    "test": "node test.js"
+    "test": "node test.js && node --test photo-requests.test.js"
   },
   "author": "",
   "license": "ISC",

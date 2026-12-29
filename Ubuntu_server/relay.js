@@ -31,7 +31,10 @@ function createRelay(token, directory, iceServers = []) {
                 let message;
                 try { message = JSON.parse(data); } catch { return ws.close(1008); }
                 const allowed = role === '/viewer' ? ['offer','ice'] : ['answer','ice','capture'];
-                if (allowed.includes(message?.type)) send(other, message);
+                if (role === '/viewer' && message?.type === 'retryUpload' &&
+                    Number.isInteger(message.id) && message.id > 0 && message.id <= 0xffffffff) {
+                    send('/pixel', {type:'retryUpload', id:message.id});
+                } else if (allowed.includes(message?.type)) send(other, message);
             });
             if (peers.has(other)) {
                 send('/pixel', {type:'ready', iceServers});
@@ -51,8 +54,12 @@ function createRelay(token, directory, iceServers = []) {
     app.get('/latest', async (req,res,next) => {
         try {
             await ready;
-            if (!latestId) return res.sendStatus(404);
-            res.set('X-Photo-Id', String(latestId)).sendFile(photo(latestId));
+            const id = req.query.id === undefined ? latestId : Number(req.query.id);
+            if (!Number.isInteger(id) || id < 1 || id > 0xffffffff) return res.sendStatus(404);
+            res.set('X-Photo-Id', String(id)).sendFile(photo(id), err => {
+                if (err?.code === 'ENOENT') res.sendStatus(404);
+                else if (err) next(err);
+            });
         } catch (err) { next(err); }
     });
     let writing = false;
@@ -74,10 +81,9 @@ function createRelay(token, directory, iceServers = []) {
                 await fs.writeFile(file+'.part', req.body);
                 await fs.rename(file+'.part', file);
             }
-            if (id > latestId) {
-                latestId = id;
-                send('/viewer', {type:'photo', id});
-            }
+            latestId = Math.max(latestId, id);
+            // A late arrival still confirms its own request without replacing the latest preview.
+            send('/viewer', {type:'photo', id});
             res.sendStatus(204);
         } catch (err) { next(err); }
         finally { writing = false; }

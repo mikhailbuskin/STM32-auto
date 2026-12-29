@@ -397,7 +397,33 @@ body:has(#app[data-stale]) .drone-position { opacity: 0.45; }
 }
 #take-photo:hover:enabled { background: #103f85; }
 #take-photo:disabled { background: #e6edf6; color: #536782; cursor: default; }
-#photo-state { margin-top: 6px; text-align: center; color: #506176; font-size: 12px; }
+#photo-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  min-height: 26px;
+  color: #506176;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#photo-state { overflow: hidden; text-overflow: ellipsis; }
+#photo-state b { color: #1757b5; }
+#photo-state .done { color: #087859; }
+#photo-state[data-state="retry"] { color: #975100; }
+#photo-state[data-state="failed"] { color: #a42c24; }
+#retry-photo, #older-photos {
+  background: #edf4ff;
+  color: #134f9e;
+  cursor: pointer;
+  font: inherit;
+  font-weight: bold;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 6px;
+}
+#older-photos { width: 86px; }
 @media (max-width: 680px) {
   #camera { --camera-top: 185px; }
 }

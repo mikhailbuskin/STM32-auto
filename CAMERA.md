@@ -1,8 +1,8 @@
 # Pixel drone camera
 
-The right-hand **Drone camera** panel plays the rear camera feed automatically. **Take photo** sends one radio command when telemetry is live. Click the latest image to download the original JPEG. Collapse the panel to expose more of the map.
+The right-hand **Drone camera** panel plays the rear camera feed automatically. **Take photo** starts a new request when telemetry and the RC receiver are active. Click the latest image to download the original JPEG. Collapse the panel to expose more of the map.
 
-The radio carries commands. The Pixel sends video over WebRTC and uploads JPEG files over HTTPS. A separate relay pairs one Pixel with one active viewer and stores the images. The ground station keeps its existing localhost-only serial bridge. Neither the Pixel nor the relay has a path to send flight commands.
+The radio carries commands. The Pixel sends video over WebRTC and uploads JPEG files over HTTPS. A separate relay pairs one Pixel with one active viewer and stores the images. The ground station keeps its existing localhost-only serial bridge. A manual upload retry can only request a pending JPEG from the Pixel. Neither the Pixel nor the relay has a path to send flight commands.
 
 ## 1. Server
 
@@ -41,8 +41,9 @@ Open http://127.0.0.1:6060 in a single browser tab. A second viewer replaces the
 Remove the propellers. Check the camera feed and the radio separately. The controller's normal receiver-loss protection still discards commands. Wait for valid telemetry, then click **Take photo**. Check the phone's status, the received photo and downloaded dimensions. The preview is a camera JPEG, independent of the live video resolution.
 
 - The 16-byte frame contains ASCII `PH`, a nonzero little-endian uint32 request ID, eight zero bytes and a little-endian CRC-16/CCITT-FALSE over bytes 0–13. IDs start from the computer's Unix time in seconds. Keep the ground station clock correct.
-- The controller forwards a valid frame only when the USB transmit buffer has room. There is no radio acknowledgement or automatic radio retry. A sent request alone does not confirm capture. Check the Pixel status if delivery is unconfirmed.
-- Disconnect cellular, capture, reconnect and verify queued delivery. Pending JPEGs are saved in the app's private storage and retried while the service runs, newest first. New captures trigger immediate upload with no app-level speed cap. During transfers the live video bitrate ceiling drops from 3 Mbit/s to 300 kbit/s and returns to normal on completion or failure. Delivery can exceed the monitor's 30-second status timeout. Older arrivals never replace a newer preview.
+- The controller forwards a valid frame only when the USB transmit buffer has room. The monitor highlights Send, Capture, Upload and Receive below the shutter button. There is no STM32 acknowledgement. “No Pixel reply” can mean a radio, USB or network problem. The monitor retries the same request ID up to three times automatically, then offers Retry. Choose an earlier failure from the failed count beside the status. This history lasts until the page reloads.
+- A capture retry can take a photo later if the original command never arrived. Once the Pixel confirms a save, retries only check delivery or resend the saved file. New captures have their own IDs. The relay supports authenticated GET /latest?id=NUMBER to retrieve a specific file.
+- Disconnect cellular, capture, reconnect and verify queued delivery. Pending JPEGs are saved in the app's private storage and retried while the service runs, newest first. New captures trigger immediate upload with no app-level speed cap. During transfers the live video bitrate ceiling drops from 3 Mbit/s to 300 kbit/s and returns to normal on completion or failure. The phone keeps pending uploads even after the monitor exhausts its automatic checks. Older arrivals never replace a newer preview.
 - Confirm that unplugging USB, turning off the screen and interrupting cellular do not disrupt flight control. Measure the 4 ms control loop under load, check for overrun warnings, and verify waypoint operation. Check video latency, camera temperature and battery endurance on the actual mount.
 
 ## Software checks

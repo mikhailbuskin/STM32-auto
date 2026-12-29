@@ -59,7 +59,11 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
                     Take photo
                 </button>
-                <div id="photo-state" role="status">Waiting for telemetry</div>
+                <div id="photo-progress">
+                    <div id="photo-state" role="status">Waiting for telemetry</div>
+                    <button type="button" id="retry-photo" hidden>Retry</button>
+                    <select id="older-photos" aria-label="Retry an earlier photo request" hidden></select>
+                </div>
             </div>
         </details>
         <section id="connection" aria-label="Connection status">
@@ -104,6 +108,7 @@
         <script src="crc.js"></script>
         <script src="connection.js"></script>
         <script src="data.js"></script>
+        <script src="photo-requests.js"></script>
         <script src="camera.js"></script>
     </body>
 </html>
