@@ -1,0 +1,21 @@
+[Unit]
+Description=STM32 camera signaling and JPEG relay
+After=network.target
+
+[Service]
+User=drone-camera
+Group=drone-camera
+WorkingDirectory=/opt/drone-camera
+EnvironmentFile=/etc/drone-camera.env
+ExecStart=/usr/bin/node /opt/drone-camera/relay.js
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/drone-camera/photos
+
+[Install]
+WantedBy=multi-user.target

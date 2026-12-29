@@ -19,7 +19,16 @@ void si_translate_bytes(void) {
       if (!level) return;
     } else si_received_bytes[bit / 10] |= level << (pos - 1);
   }
-  if (edge != si_time_array_counter || !validWaypoint(si_received_bytes)) return;
+  if (edge != si_time_array_counter) return;
+  if (validPhoto(si_received_bytes)) {
+    // This loop is the only CDC writer. Never wait for a disconnected or slow host.
+#if defined(USBCON) && defined(USBD_USE_CDC)
+    if (SerialUSB.availableForWrite() >= (int)waypointBytes)
+      SerialUSB.write(si_received_bytes, waypointBytes);
+#endif
+    return;
+  }
+  if (!validWaypoint(si_received_bytes)) return;
   const uint16_t id = si_received_bytes[10] | (si_received_bytes[11] << 8);
   // Keep acknowledging the accepted command without restarting it on retries.
   if (id <= waypoint_ack || waypoint_set != 1 || !home_point_recorded ||

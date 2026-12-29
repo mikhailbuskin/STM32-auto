@@ -144,7 +144,7 @@ vm.runInNewContext(fs.readFileSync(__dirname + '/server.js', 'utf8'), {
   clearTimeout(fn) { const i = retries.findIndex(item => item.fn === fn); if (i >= 0) retries.splice(i, 1); },
   require(name) {
     if (name === 'serialport') return {SerialPort: FakePort};
-    if (name === 'http') return {createServer: () => ({listen() {}})};
+    if (name === 'http') return {createServer: () => ({listen() {}, on() {}})};
     if (name === 'ws') return {OPEN: 1, Server: class { constructor() { return hub; } }};
     return require(name);
   }
@@ -175,7 +175,21 @@ assert.equal(JSON.parse(original.data).state, 'open');
 attempts[2].emit('data', frame);
 assert.equal(original.data, frame);
 original.emit('message', waypoint, true);
+retries.shift().fn();
 assert.equal(attempts[2].written, waypoint);
+const photoContext = vm.createContext({crc16, startCamera() {}, module:{exports:{}}});
+vm.runInContext(fs.readFileSync(__dirname + '/public/camera.js', 'utf8'), photoContext);
+const photo = Buffer.from(photoContext.photoPacket(1234567890));
+assert.deepEqual([...photo], [80,72,210,2,150,73,0,0,0,0,0,0,0,0,88,109]);
+original.emit('message', photo, true);
+assert.equal(attempts[2].written, waypoint);
+retries.shift().fn();
+assert.equal(attempts[2].written, photo);
+const invalidPhoto = Buffer.from(photo);
+invalidPhoto[6] = 1;
+invalidPhoto.writeUInt16LE(crc16(invalidPhoto.subarray(0,14)),14);
+other.emit('message', invalidPhoto, true);
+assert.equal(other.code, 1008);
 attempts[2].close();
 assert.equal(retries.length, 1);
 assert.equal(retries[0].ms, 2000);

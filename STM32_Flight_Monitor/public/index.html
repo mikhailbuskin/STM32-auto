@@ -29,6 +29,29 @@
                 <button id="finish-area" type="button">Finish</button>
             </div>
         </section>
+        <details id="camera" open>
+            <summary>Drone camera <span id="stream-state">Connecting…</span></summary>
+            <div class="camera-grid">
+                <div>
+                    <strong>Live feed</strong>
+                    <div class="camera-frame">
+                        <video id="feed" autoplay muted playsinline controls></video>
+                        <span id="no-feed">Waiting for video</span>
+                    </div>
+                </div>
+                <div>
+                    <strong>Latest photo</strong>
+                    <a class="camera-frame" id="original" title="Download original JPEG">
+                        <img hidden id="latest" alt="Latest drone photograph">
+                        <span id="no-photo">No photo yet</span>
+                    </a>
+                </div>
+            </div>
+            <footer>
+                <button type="button" id="take-photo" disabled>Take photo</button>
+                <span id="photo-state" role="status">Waiting for telemetry</span>
+            </footer>
+        </details>
         <section id="connection" aria-label="Connection status">
             <div>
                 <strong id="connection-title" role="status">Connecting to monitor…</strong>
@@ -71,5 +94,6 @@
         <script src="crc.js"></script>
         <script src="connection.js"></script>
         <script src="data.js"></script>
+        <script src="camera.js"></script>
     </body>
 </html>

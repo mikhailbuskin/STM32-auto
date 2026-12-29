@@ -19,24 +19,49 @@ float l_lat_gps_float_adjust, l_lon_gps_float_adjust;
 float ground_pressure = 101325, actual_pressure = 101300, pid_altitude_setpoint = actual_pressure;
 int channel_3 = 1500, manual_altitude_change;
 
+#define USBCON
+#define USBD_USE_CDC
+struct {
+  int capacity = 16, writes = 0;
+  uint8_t sent[16];
+  int availableForWrite() { return capacity; }
+  void write(const uint8_t *frame, unsigned size) {
+    assert(size == sizeof(sent));
+    memcpy(sent, frame, size);
+    ++writes;
+  }
+} SerialUSB;
 #include "../STM32_Flight_Controller/Soft_serial_handling.ino"
 #include "../STM32_Flight_Controller/fly_waypoints.ino"
 
 int main() {
   // Same 12.5 m frame as the monitor test, sampled as 9600 baud 8N1.
   uint8_t frame[] = {87,65,0,27,183,0,0,242,216,248,52,18,125,0,99,159};
-  bool level = true;
-  for (unsigned bit = 0; bit < waypointBits; ++bit) {
-    unsigned pos = bit % 10;
-    bool next = pos == 9 || (pos && (frame[bit / 10] & (1 << (pos - 1))));
-    if (next != level) {
-      timer.CCR1 = bit * 10000 / 96;
-      Serial_input_handler();
-      level = next;
+  auto receive = [](const uint8_t *frame) {
+    bool level = true;
+    for (unsigned bit = 0; bit < waypointBits; ++bit) {
+      unsigned pos = bit % 10;
+      bool next = pos == 9 || (pos && (frame[bit / 10] & (1 << (pos - 1))));
+      if (next != level) {
+        timer.CCR1 = bit * 10000 / 96;
+        Serial_input_handler();
+        level = next;
+      }
     }
-  }
-  now += 60;
-  si_translate_bytes();
+    now += 60;
+    si_translate_bytes();
+  };
+  uint8_t photo[] = {80,72,210,2,150,73,0,0,0,0,0,0,0,0,88,109};
+  receive(photo);
+  assert(SerialUSB.writes == 1 && !memcmp(SerialUSB.sent, photo, 16));
+  assert(!waypoint_ack && !fly_to_new_waypoint);
+  SerialUSB.capacity = 0;
+  receive(photo);
+  SerialUSB.capacity = 16;
+  photo[2] ^= 1;
+  receive(photo);
+  assert(SerialUSB.writes == 1);
+  receive(frame);
   assert(waypoint_ack == 0x1234 && waypoint_altitude_dm == 125);
   assert(wp_lat_gps == l_lat_waypoint && wp_lon_gps == l_lon_waypoint);
   frame[12] ^= 1;

@@ -1,3 +1,4 @@
+const {cameraBridge, validCommand} = require('./camera-bridge');
 const http = require('http');
 const path = require('path');
 const express = require('express');
@@ -7,6 +8,8 @@ const { listPorts } = require('./port');
 
 async function start() {
     if (process.argv[2] === 'list') return listPorts();
+    const settings = path.join(__dirname, '.env');
+    if (require('node:fs').existsSync(settings)) process.loadEnvFile(settings);
     const device = process.argv[2] || process.env.SERIAL_PORT || '/dev/tty.usbserial-1140';
     // Use the macOS callout device for outgoing connections, including
     // paths returned by SerialPort.list() under /dev/tty.*.
@@ -16,11 +19,16 @@ async function start() {
     const app = express();
     app.use(express.static(path.join(__dirname, 'public')));
     const server = http.createServer(app);
-    const wss = new WebSocket.Server({
-        server, maxPayload: 16,
-        verifyClient: ({ origin }) => ['localhost', '127.0.0.1'].some(
-            host => origin === 'http://' + host + ':' + number)
+    const verifyClient = ({origin}) => ['localhost', '127.0.0.1'].some(
+        host => origin === 'http://' + host + ':' + number);
+    const wss = new WebSocket.Server({noServer:true, maxPayload:16, verifyClient});
+    cameraBridge(app, server, verifyClient);
+    server.on('upgrade', (req, socket, head) => {
+        if (req.url === '/camera') return;
+        if (req.url !== '/') return socket.destroy();
+        wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
     });
+    let nextWrite = 0;
     const binding = process.platform === 'darwin'
         ? require('./mac-serial')(SerialPort.binding)
         : SerialPort.binding;
@@ -75,8 +83,17 @@ async function start() {
                 return;
             }
             if (!port?.isOpen) return ws.send(serialStatus);
-            if (!binary || data.length !== 16 || data.toString('ascii', 0, 2) !== 'WA') return ws.close(1008, 'Invalid waypoint');
-            port.write(data);
+            if (!binary || !validCommand(data)) return ws.close(1008, 'Invalid command');
+            // 16 bytes at 9600 baud + >50 ms idle for the STM32 edge decoder.
+            const current = port;
+            const now = Date.now();
+            const delay = Math.max(0, nextWrite - now);
+            if (delay > 240) return ws.close(1008, 'Command rate exceeded');
+            nextWrite = now + delay + 90;
+            setTimeout(() => {
+                if (port === current && current.isOpen && ws.readyState === WebSocket.OPEN)
+                    current.write(data);
+            }, delay);
         });
     });
     openPort();

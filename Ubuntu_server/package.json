@@ -1,0 +1,13 @@
+{
+  "name": "stm32-camera-relay",
+  "private": true,
+  "scripts": {
+    "start": "node relay.js",
+    "test": "node --test relay.test.js"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

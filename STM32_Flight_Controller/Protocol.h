@@ -21,3 +21,13 @@ inline bool validWaypoint(const uint8_t *frame) {
   const uint16_t dm = frame[12] | (frame[13] << 8);
   return (dm == 0 || (dm >= 10 && dm <= 1200)) && crc == (frame[14] | (frame[15] << 8));
 }
+
+// PH, nonzero little-endian request ID, eight reserved bytes, CRC.
+inline bool validPhoto(const uint8_t *frame) {
+  if (frame[0] != 'P' || frame[1] != 'H' ||
+      !(frame[2] | frame[3] | frame[4] | frame[5])) return false;
+  for (int i = 6; i < 14; i++) if (frame[i]) return false;
+  uint16_t crc = 0xffff;
+  for (int i = 0; i < 14; i++) crc = crcUpdate(crc, frame[i]);
+  return crc == (frame[14] | (frame[15] << 8));
+}
