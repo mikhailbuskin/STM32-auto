@@ -139,7 +139,7 @@ class FakePort extends EventEmitter {
   close() { this.isOpen = false; this.emit('close'); }
 }
 vm.runInNewContext(fs.readFileSync(__dirname + '/server.js', 'utf8'), {
-  process: {argv: ['node','server.js','fake'], env: {}}, __dirname, console,
+  process: {argv: ['node','server.js','fake'], env: {}, loadEnvFile() {} }, __dirname, console,
   setTimeout(fn, ms) { retries.push({fn, ms}); return fn; },
   clearTimeout(fn) { const i = retries.findIndex(item => item.fn === fn); if (i >= 0) retries.splice(i, 1); },
   require(name) {

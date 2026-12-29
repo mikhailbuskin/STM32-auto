@@ -30,27 +30,37 @@
             </div>
         </section>
         <details id="camera" open>
-            <summary>Drone camera <span id="stream-state">Connecting…</span></summary>
-            <div class="camera-grid">
-                <div>
+            <summary>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-4v12l-7-4"/></svg>
+                Drone camera
+                <span id="stream-state">Connecting…</span>
+                <svg class="camera-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="camera-body">
+                <div class="camera-media">
                     <strong>Live feed</strong>
+                    <div class="photo-heading">
+                        <strong>Latest photo</strong>
+                        <a id="photo-download" hidden title="Download original JPEG" aria-label="Download original JPEG">
+                            <span id="photo-info"></span>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                        </a>
+                    </div>
                     <div class="camera-frame">
-                        <video id="feed" autoplay muted playsinline controls></video>
+                        <video id="feed" aria-label="Live feed" autoplay muted playsinline controls></video>
                         <span id="no-feed">Waiting for video</span>
                     </div>
-                </div>
-                <div>
-                    <strong>Latest photo</strong>
-                    <a class="camera-frame" id="original" title="Download original JPEG">
+                    <a id="original" aria-label="Download original JPEG" title="Download original JPEG">
                         <img hidden id="latest" alt="Latest drone photograph">
                         <span id="no-photo">No photo yet</span>
                     </a>
                 </div>
+                <button type="button" id="take-photo" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+                    Take photo
+                </button>
+                <div id="photo-state" role="status">Waiting for telemetry</div>
             </div>
-            <footer>
-                <button type="button" id="take-photo" disabled>Take photo</button>
-                <span id="photo-state" role="status">Waiting for telemetry</span>
-            </footer>
         </details>
         <section id="connection" aria-label="Connection status">
             <div>

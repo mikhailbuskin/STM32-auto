@@ -9,8 +9,32 @@ function photoPacket(id) {
 
 function startCamera() {
     const byId = id => document.getElementById(id);
+    const panel = byId('camera');
+    if (matchMedia('(max-width: 680px), (max-height: 540px)').matches) panel.open = false;
+    // Reserve space for the route controls even when a waypoint message appears.
+    const controls = byId('app2').parentElement;
+    new ResizeObserver(() => {
+        panel.style.setProperty('--controls-height', controls.offsetHeight + 'px');
+    }).observe(controls);
     const video = byId('feed'), state = byId('stream-state'), button = byId('take-photo');
     const status = byId('photo-state'), original = byId('original');
+    const photo = byId('latest'), download = byId('photo-download');
+    // Share a height, not a fixed aspect ratio. Use the available feed as a
+    // placeholder for the other column until both sets of dimensions are known.
+    function sizeMedia() {
+        const liveRatio = video.videoWidth / video.videoHeight;
+        const stillRatio = photo.naturalWidth / photo.naturalHeight;
+        const left = liveRatio || stillRatio || 1;
+        const right = stillRatio || liveRatio || 1;
+        panel.style.setProperty('--media-ratio', left + right);
+        panel.style.setProperty('--media-columns', `minmax(0, ${left * 2}fr) minmax(0, ${right * 2}fr)`);
+        panel.classList.toggle('has-video', Boolean(liveRatio));
+    }
+    video.addEventListener('resize', sizeMedia);
+    video.addEventListener('emptied', sizeMedia);
+    photo.addEventListener('load', sizeMedia);
+    sizeMedia();
+
     let request = 0, lastPhoto = 0, sentAt = 0, lastFrame = 0, lastCount = 0;
     let label = 'Connecting…', retryPhoto;
     const radio = () => byId('connection').dataset.state === 'live' &&
@@ -21,12 +45,12 @@ function startCamera() {
         request = Math.max(Math.floor(sentAt / 1000), request + 1, lastPhoto + 1);
         connection.socket.send(photoPacket(request));
         button.disabled = true;
-        status.textContent = 'Request sent · waiting for Pixel';
+        status.textContent = 'Waiting for Pixel…';
     };
     setInterval(() => {
         const now = Date.now();
         button.disabled = !radio() || now - sentAt < 1100;
-        if (!request && !lastPhoto) status.textContent = radio() ? 'Ready to request' : 'Waiting for telemetry';
+        if (!request && !lastPhoto) status.textContent = radio() ? 'Ready to capture' : 'Waiting for telemetry';
         if (sentAt && now - sentAt > 30000) {
             status.textContent = 'Delivery unconfirmed';
             sentAt = 0;
@@ -56,12 +80,17 @@ function startCamera() {
             if (original.hasAttribute('href')) URL.revokeObjectURL(original.href);
             original.href = URL.createObjectURL(blob);
             original.download = 'drone-' + id + '.jpg';
-            byId('latest').src = original.href;
-            byId('latest').hidden = false;
+            download.href = original.href;
+            download.download = original.download;
+            download.hidden = false;
+            byId('photo-info').textContent = blob.size < 1e6
+                ? Math.ceil(blob.size / 1000) + ' KB' : (blob.size / 1e6).toFixed(1) + ' MB';
+            photo.src = original.href;
+            photo.hidden = false;
             byId('no-photo').hidden = true;
             if (id >= request) {
                 sentAt = 0;
-                status.textContent = 'Received · click photo to download';
+                status.textContent = 'Photo received';
             }
         } catch {
             retryPhoto = setTimeout(latest, 5000);
