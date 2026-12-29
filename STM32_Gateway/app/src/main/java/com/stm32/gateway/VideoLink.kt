@@ -1,6 +1,8 @@
 package com.stm32.gateway
 
 import android.content.Context
+import android.graphics.Matrix
+import android.util.Size
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
@@ -19,7 +21,9 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
     private val source: VideoSource
     private val track: VideoTrack
     private val texture = SurfaceTextureHelper.create("DroneVideo", egl.eglBaseContext)
-    val surface = Surface(texture.surfaceTexture)
+    private var surface: Surface? = null
+    private val matrixValues = FloatArray(9)
+    private val identity = Matrix()
     private var socket: WebSocket? = null
     private var peer: PeerConnection? = null
     private var photoPriority = false
@@ -36,10 +40,34 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
             .createPeerConnectionFactory()
         source = factory.createVideoSource(false)
         track = factory.createVideoTrack("rear", source)
-        texture.setTextureSize(1280, 720)
         source.capturerObserver.onCapturerStarted(true)
-        texture.startListening { source.capturerObserver.onFrameCaptured(it) }
+        texture.startListening(::forwardFrame)
         connect()
+    }
+
+    fun previewSurface(size: Size): Surface {
+        surface?.release()
+        texture.setTextureSize(size.width, size.height)
+        return Surface(texture.surfaceTexture).also { surface = it }
+    }
+
+    private fun forwardFrame(frame: VideoFrame) {
+        val buffer = frame.buffer as VideoFrame.TextureBuffer
+        buffer.transformMatrix.getValues(matrixValues)
+        if (!CameraGeometry.swapsAxes(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])) {
+            source.capturerObserver.onFrameCaptured(frame)
+            return
+        }
+
+        // Keep the existing texture and its orientation. A quarter turn swaps
+        // the visible dimensions, so report those to the encoder without copying pixels.
+        val upright = buffer.applyTransformMatrix(identity, buffer.height, buffer.width)
+        val corrected = VideoFrame(upright, frame.rotation, frame.timestampNs)
+        try {
+            source.capturerObserver.onFrameCaptured(corrected)
+        } finally {
+            corrected.release()
+        }
     }
 
     private fun connect() {
@@ -173,7 +201,7 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
         reset()
         texture.stopListening()
         source.capturerObserver.onCapturerStopped()
-        surface.release()
+        surface?.release()
         texture.dispose()
         track.dispose()
         source.dispose()

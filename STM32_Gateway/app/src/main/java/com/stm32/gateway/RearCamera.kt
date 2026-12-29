@@ -2,6 +2,8 @@ package com.stm32.gateway
 
 import android.annotation.SuppressLint
 import android.graphics.ImageFormat
+import android.graphics.SurfaceTexture
+import android.util.Size
 import android.hardware.camera2.*
 import android.media.ImageReader
 import android.os.Handler
@@ -14,6 +16,7 @@ class RearCamera(private val manager: CameraManager, private val link: VideoLink
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
+    private var jpegOrientation = 0
     private var capturing = 0L
     private var closed = false
     private val retry = Runnable { open() }
@@ -27,7 +30,13 @@ class RearCamera(private val manager: CameraManager, private val link: VideoLink
             val id = manager.cameraIdList.first {
                 manager.getCameraCharacteristics(it)[CameraCharacteristics.LENS_FACING] == CameraCharacteristics.LENS_FACING_BACK
             }
-            val map = manager.getCameraCharacteristics(id)[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
+            val characteristics = manager.getCameraCharacteristics(id)
+            val map = characteristics[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
+            val previewSize = CameraGeometry.preview(
+                map.getOutputSizes(SurfaceTexture::class.java).toList(), Size::getWidth, Size::getHeight
+            )
+            // Match the upright preview for the fixed Pixel mount, independent of UI rotation.
+            jpegOrientation = checkNotNull(characteristics[CameraCharacteristics.SENSOR_ORIENTATION])
             val sizes = map.getOutputSizes(ImageFormat.JPEG).sortedByDescending { it.width.toLong() * it.height }
             val size = sizes.firstOrNull { it.width * it.height <= 13000000 } ?: sizes.first()
             manager.openCamera(id, object : CameraDevice.StateCallback() {
@@ -35,6 +44,7 @@ class RearCamera(private val manager: CameraManager, private val link: VideoLink
                     if (closed) return camera.close()
                     device = camera
                     try {
+                        val previewSurface = link.previewSurface(previewSize)
                         val output = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
                         reader = output
                         output.setOnImageAvailableListener({ source ->
@@ -49,16 +59,16 @@ class RearCamera(private val manager: CameraManager, private val link: VideoLink
                             if (id != 0L) save(id, bytes)
                         }, handler)
                         @Suppress("DEPRECATION")
-                        camera.createCaptureSession(listOf(link.surface, output.surface),
+                        camera.createCaptureSession(listOf(previewSurface, output.surface),
                             object : CameraCaptureSession.StateCallback() {
                                 override fun onConfigured(s: CameraCaptureSession) {
                                     if (camera !== device) return s.close()
                                     try {
                                         val preview = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                                        preview.addTarget(link.surface)
+                                        preview.addTarget(previewSurface)
                                         s.setRepeatingRequest(preview.build(), null, handler)
                                         session = s
-                                        GatewayService.cameraStatus = "Rear camera · 720p video · $size JPEG"
+                                        GatewayService.cameraStatus = "Rear camera · $previewSize video · $size JPEG"
                                     } catch (_: Exception) { restart("Preview failed") }
                                 }
                                 override fun onConfigureFailed(s: CameraCaptureSession) {
@@ -86,6 +96,7 @@ class RearCamera(private val manager: CameraManager, private val link: VideoLink
         try {
             val still = device!!.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
             still.addTarget(reader!!.surface)
+            still.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation)
             still.set(CaptureRequest.JPEG_QUALITY, 98.toByte())
             link.report(id, "Taking photo…")
             session!!.capture(still.build(), null, handler)
