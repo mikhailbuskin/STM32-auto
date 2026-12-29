@@ -42,7 +42,7 @@ Remove the propellers. Check the camera feed and the radio separately. The contr
 
 - The 16-byte frame contains ASCII `PH`, a nonzero little-endian uint32 request ID, eight zero bytes and a little-endian CRC-16/CCITT-FALSE over bytes 0–13. IDs start from the computer's Unix time in seconds. Keep the ground station clock correct.
 - The controller forwards a valid frame only when the USB transmit buffer has room. There is no radio acknowledgement or automatic radio retry. A sent request alone does not confirm capture. Check the Pixel status if delivery is unconfirmed.
-- Disconnect cellular, capture, reconnect and verify queued delivery. Pending JPEGs are saved in the app's private storage and retried while the service runs, newest first. Uploads are limited to 2 Mbit/s. Delivery can exceed the monitor's 30-second status timeout. Older arrivals never replace a newer preview.
+- Disconnect cellular, capture, reconnect and verify queued delivery. Pending JPEGs are saved in the app's private storage and retried while the service runs, newest first. New captures trigger immediate upload with no app-level speed cap. During transfers the live video bitrate ceiling drops from 3 Mbit/s to 300 kbit/s and returns to normal on completion or failure. Delivery can exceed the monitor's 30-second status timeout. Older arrivals never replace a newer preview.
 - Confirm that unplugging USB, turning off the screen and interrupting cellular do not disrupt flight control. Measure the 4 ms control loop under load, check for overrun warnings, and verify waypoint operation. Check video latency, camera temperature and battery endurance on the actual mount.
 
 ## Software checks

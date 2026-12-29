@@ -10,9 +10,7 @@ import android.os.Looper
 import androidx.compose.runtime.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okio.BufferedSink
-import okio.Throttler
-import okio.source
+import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -77,7 +75,8 @@ class GatewayService : Service() {
                 if (active) Thread.sleep(1000)
             }
         }
-        uploads.scheduleWithFixedDelay(::upload, 0, 3, TimeUnit.SECONDS)
+        // Recover pending files on startup and retry failed transfers while running.
+        uploads.scheduleWithFixedDelay(::drainUploads, 0, 3, TimeUnit.SECONDS)
         return START_NOT_STICKY
     }
 
@@ -92,35 +91,37 @@ class GatewayService : Service() {
             main.post {
                 saving.remove(id)
                 if (active) {
-                    if (result.isSuccess) link.report(id, "Saved on Pixel · uploading")
-                    else link.report(id, "Cannot save JPEG on Pixel", true)
+                    if (result.isSuccess) {
+                        link.report(id, "Saved on Pixel · uploading")
+                        uploads.execute(::drainUploads)
+                    } else link.report(id, "Cannot save JPEG on Pixel", true)
                 }
             }
         }
     }
 
-    // Leave room for WebRTC on the same uplink. Limit file uploads to 2 Mbit/s.
-    private val limiter = Throttler().apply { bytesPerSecond(250_000, 8192, 32768) }
-
-    private fun jpeg(file: File) = object : RequestBody() {
-        override fun contentType() = "image/jpeg".toMediaType()
-        override fun contentLength() = file.length()
-        override fun writeTo(sink: BufferedSink) {
-            limiter.source(file.source()).use { sink.writeAll(it) }
-        }
-    }
-
-    private fun upload() {
-        val file = directory.listFiles()?.filter { it.extension == "pending" }
-            ?.maxByOrNull { it.nameWithoutExtension.toLong() } ?: return
-        val id = file.nameWithoutExtension
+    // Both new captures and retries use the same worker, so a file is sent only once at a time.
+    private fun drainUploads() {
+        var uploading = false
         try {
-            val put = request("/photos/$id").put(jpeg(file)).build()
-            client.newCall(put).execute().use { check(it.isSuccessful) }
-            check(file.renameTo(File(directory, "$id.jpg")))
-            if (active) photoStatus = "Uploaded $id.jpg"
+            while (active) {
+                val file = directory.listFiles()?.filter { it.extension == "pending" }
+                    ?.maxByOrNull { it.nameWithoutExtension.toLong() } ?: break
+                if (!uploading) {
+                    uploading = true
+                    main.post { if (active) link.prioritizePhotos(true) }
+                }
+                val id = file.nameWithoutExtension
+                val body = file.asRequestBody("image/jpeg".toMediaType())
+                val put = request("/photos/$id").put(body).build()
+                client.newCall(put).execute().use { check(it.isSuccessful) }
+                check(file.renameTo(File(directory, "$id.jpg")))
+                if (active) photoStatus = "Uploaded $id.jpg"
+            }
         } catch (_: Exception) {
             if (active) photoStatus = "Saved on Pixel · upload pending"
+        } finally {
+            if (uploading) main.post { if (active) link.prioritizePhotos(false) }
         }
     }
 

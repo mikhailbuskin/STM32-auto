@@ -22,6 +22,7 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
     val surface = Surface(texture.surfaceTexture)
     private var socket: WebSocket? = null
     private var peer: PeerConnection? = null
+    private var photoPriority = false
     private var servers = emptyList<PeerConnection.IceServer>()
     private var generation = 0
     private var remoteSet = false
@@ -134,7 +135,7 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
                     pending.clear()
                     pc.createAnswer(this, MediaConstraints())
                 } else {
-                    pc.setBitrate(150000, 1500000, 3000000)
+                    applyVideoBitrate(pc)
                     send(JSONObject().put("type","answer").put("sdp",pc.localDescription.description))
                 }
             }
@@ -145,6 +146,16 @@ class VideoLink(context: Context, private val client: OkHttpClient, private val 
             override fun onSetFailure(error: String) = dispatch { socket?.cancel() }
         }
         pc.setRemoteDescription(observer, SessionDescription(SessionDescription.Type.OFFER, sdp))
+    }
+
+    fun prioritizePhotos(enabled: Boolean) {
+        photoPriority = enabled
+        peer?.let(::applyVideoBitrate)
+    }
+
+    private fun applyVideoBitrate(pc: PeerConnection) {
+        if (photoPriority) pc.setBitrate(100_000, 200_000, 300_000)
+        else pc.setBitrate(150_000, 1_500_000, 3_000_000)
     }
 
     private fun reset() {
